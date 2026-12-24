@@ -1,0 +1,15 @@
+
+---
+
+CompileFlags:
+    Add: [
+        -std=c23, -Wall, -Werror, -Wpedantic, -Wextra,
+        # linting disabling
+        -Wno-unused-variable, -Wno-unused-function, -Wno-undefined-internal, -Wno-unused-local-typedef,
+    ]
+
+Diagnostics:
+    UnusedIncludes: Strict
+    MissingIncludes: Strict
+    ClangTidy:
+        Remove: [misc-unused-using-decls]
