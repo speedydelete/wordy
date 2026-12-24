@@ -6,9 +6,9 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <concepts>
 #include <array>
 #include <vector>
-#include <bitset>
 
 
 // configuration
@@ -17,19 +17,9 @@
 #define WORD_LENGTH 5
 #endif
 
-#ifndef HARD_MODE
-#define HARD_MODE false
+#ifndef MAX_GUESSES
+#define MAX_GUESSES 6
 #endif
-
-// 5 fields, each field is 2 bits long
-typedef uint32_t Pattern;
-#define PATTERN_MASK 3
-#define GRAY 0
-#define YELLOW 1
-#define GREEN 2
-#define INVALID_PATTERN 3
-// all greens
-#define MAX_PATTERN 682
 
 
 // base
@@ -56,10 +46,9 @@ T* safe_malloc() {
     return safe_malloc<T>(1);
 }
 
-using Word = char*;
+using Word = const char*;
 using WordArray = std::array<char, WORD_LENGTH>;
 using WordList = std::vector<WordArray>;
-using Possible = std::vector<bool>;
 
 WordList all_guesses;
 WordList all_solutions;
@@ -94,16 +83,95 @@ WordList load_word_list_from_file(const char* path) {
     return out;
 }
 
+template<typename T, int Mask>
+    requires std::integral<T>
+class ValueProxy {
 
-Pattern get_pattern(const char* guess, const char* target) {
+public:
+
+    T& value;
+    int shift;
+
+    ValueProxy(T& value, int shift) :
+        value(value),
+        shift(shift) {}
+
+    ValueProxy& operator=(int x) {
+        value &= ~(Mask << shift);
+        value |= (x << shift);
+        return *this;
+    }
+
+    operator int() const {
+        return (value >> shift) & Mask;
+    }
+
+};
+
+
+// core wordy engine
+
+const int GRAY = 0;
+const int YELLOW = 1;
+const int GREEN = 2;
+
+class Pattern {
+
+public:
+
+    // 5 fields, each field is 2 bits long
+    uint32_t data = 0;
+
+    int operator[](int i) const {
+        return (data >> (2 * i)) & 3;
+    }
+
+    ValueProxy<uint32_t, 3> operator[](int i) {
+        return ValueProxy<uint32_t, 3>(data, i * 2);
+    }
+
+    bool operator==(const Pattern& other) const = default;
+
+};
+
+class Possible {
+
+public:
+
+    size_t len;
+    size_t count;
+    std::vector<uint64_t> data;
+    size_t data_len;
+
+    Possible() {
+        len = all_solutions.size();
+        count = len;
+        data_len = (len + 64 - 1) / 64;
+        data.reserve(data_len);
+        for (size_t i = 0; i < data_len; i++) {
+            data[i] = UINT64_MAX;
+        }
+    }
+
+    bool operator[](size_t i) const {
+        return data[i];
+    }
+
+    ValueProxy<uint64_t, 1> operator[](size_t i) {
+        return ValueProxy<uint64_t, 1>(data[i / 64], i % 64);
+    }
+
+};
+
+Pattern get_pattern(Word guess, Word target) {
     static uint8_t counts['z' + 1];
     // clear counts array
     memset(&counts['a'], 0, 'z' - 'a' + 1);
-    Pattern pattern = 0;
+    Pattern out;
     // first resolve greens and add to counts
     for (int i = 0; i < WORD_LENGTH; i++) {
         if (guess[i] == target[i]) {
-            pattern |= GREEN * (1 << (i * 2));
+            out[i] = GREEN;
         } else {
             counts[(int)target[i]]++;
         }
@@ -114,40 +182,42 @@ Pattern get_pattern(const char* guess, const char* target) {
         if (c != target[i]) {
             uint8_t value = counts[(int)c];
             if (value > 0) {
-                pattern |= YELLOW * (1 << (i * 2));
+                out[i] = YELLOW;
             }
         }
     }
-    return pattern;
+    return out;
 }
 
-void update_possible(Possible* possible, char* guess, char* answer) {
+void update_possible(Possible& possible, Word guess, Word answer) {
     Pattern target = get_pattern(guess, answer);
-    for (uint32_t i = 0; i < possible_len_bytes; i++) {
-        if (possible->data[i] == 0) {
+    for (uint32_t i = 0; i < possible.data_len; i++) {
+        if (possible.data[i] == 0) {
             continue;
         }
-    }
-    for (uint32_t i = 0; i < all_solutions.len; i++) {
-        if (!possible->data[i]) {
-            continue;
-        }
-        if (target != get_pattern(guess, all_solutions.ptr[i])) {
-            possible->data[i] = false;
-            possible->count--;
+        if (target != get_pattern(guess, all_solutions[i].data())) {
+            possible[i] = false;
         }
     }
 }
 
-void update_guessable(bool* guessable, char* guess, char* answer) {
-    Pattern target = get_pattern(guess, answer);
-    for (uint32_t i = 0; i < all_guesses.len; i++) {
-        if (!guessable[i]) {
-            continue;
-        }
-        if (target != get_pattern(guess, all_guesses.ptr[i])) {
-            guessable[i] = false;
-        }
+
+// searcher
+
+class Tree {
+
+public:
+
+    double expected_value;
+
+    // values can be null pointers
+    std::something<Pattern, Tree*> data;
+
+};
+
+Tree search(Possible* possible_stack) {
+    Possible& possible = possible_stack[0];
+    if (possible.count == 1) {
     }
 }
 
