@@ -1,6 +1,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <math.h>
 #include <unordered_map>
 
 #include "params.cpp"
@@ -8,7 +9,7 @@
 
 
 struct Node {
-    double expected_value;
+    double expected_value = INFINITY;
     // values can be null pointers
     std::unordered_map<Pattern, Node*> data;
 };
@@ -41,8 +42,8 @@ public:
     // guess count based
     Node search(int guess) {
         Possible& possible = possible_stack[guess];
-        if (possible.count == 1) {
-            
+        for (size_t i = 0; i < ; i++) {
+
         }
     }
 

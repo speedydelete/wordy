@@ -142,6 +142,15 @@ public:
 
 };
 
+namespace std {
+    template <>
+    struct hash<Pattern> {
+        ::uint32_t operator()(const Pattern& value) {
+            return value.data;
+        }
+    };
+}
+
 Pattern get_pattern(Word guess, Word answer) {
     static uint8_t counts['z' + 1];
     // clear counts array
