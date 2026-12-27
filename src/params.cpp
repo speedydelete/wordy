@@ -1,4 +1,6 @@
 
+#pragma once
+
 #ifndef WORD_LENGTH
 #define WORD_LENGTH 5
 #endif
