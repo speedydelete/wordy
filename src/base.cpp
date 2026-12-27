@@ -1,4 +1,6 @@
 
+#pragma once
+
 #include <stddef.h>
 #include <errno.h>
 #include <stdint.h>
@@ -7,22 +9,15 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <concepts>
+#include <functional>
+#include <utility>
+#include <bit>
+#include <random>
 #include <array>
 #include <vector>
 
+#include "params.cpp"
 
-// configuration
-
-#ifndef WORD_LENGTH
-#define WORD_LENGTH 5
-#endif
-
-#ifndef MAX_GUESSES
-#define MAX_GUESSES 6
-#endif
-
-
-// base
 
 [[noreturn]] void error(const char* format, ...) {
     va_list ap;
@@ -31,6 +26,7 @@
     va_end(ap);
     exit(EXIT_FAILURE);
 }
+
 
 template<typename T>
 T* safe_malloc(size_t len) {
@@ -46,12 +42,15 @@ T* safe_malloc() {
     return safe_malloc<T>(1);
 }
 
+
 using Word = const char*;
 using WordArray = std::array<char, WORD_LENGTH>;
 using WordList = std::vector<WordArray>;
 
 WordList all_guesses;
 WordList all_solutions;
+
+std::vector<uint64_t> solution_zobrist_keys;
 
 WordList load_word_list_from_file(const char* path) {
     FILE* file = fopen(path, "r");
@@ -83,7 +82,18 @@ WordList load_word_list_from_file(const char* path) {
     return out;
 }
 
-template<typename T, int Mask>
+void load_word_lists() {
+    all_guesses = load_word_list_from_file("guesses.txt");
+    all_solutions = load_word_list_from_file("solutions.txt");
+    std::mt19937_64 rng(std::random_device{}());
+    std::uniform_int_distribution<uint64_t> dist(0, UINT64_MAX);
+    for (size_t i = 0; i < all_solutions.size(); i++) {
+        solution_zobrist_keys.push_back(dist(rng));
+    }
+}
+
+
+template <typename T, int Mask>
     requires std::integral<T>
 class ValueProxy {
 
@@ -109,8 +119,6 @@ public:
 };
 
 
-// core wordy engine
-
 const int GRAY = 0;
 const int YELLOW = 1;
 const int GREEN = 2;
@@ -134,6 +142,33 @@ public:
 
 };
 
+Pattern get_pattern(Word guess, Word answer) {
+    static uint8_t counts['z' + 1];
+    // clear counts array
+    memset(&counts['a'], 0, 'z' - 'a' + 1);
+    Pattern out;
+    // first resolve greens and add to counts
+    for (int i = 0; i < WORD_LENGTH; i++) {
+        if (guess[i] == answer[i]) {
+            out[i] = GREEN;
+        } else {
+            counts[(int)answer[i]]++;
+        }
+    }
+    // next go through counts to add yellows
+    for (int i = 0; i < WORD_LENGTH; i++) {
+        char c = guess[i];
+        if (c != answer[i]) {
+            uint8_t value = counts[(int)c];
+            if (value > 0) {
+                out[i] = YELLOW;
+            }
+        }
+    }
+    return out;
+}
+
+
 class Possible {
 
 public:
@@ -142,6 +177,7 @@ public:
     size_t count;
     std::vector<uint64_t> data;
     size_t data_len;
+    uint64_t key = 0;
 
     Possible() {
         len = all_solutions.size();
@@ -157,76 +193,52 @@ public:
         return data[i];
     }
 
-    ValueProxy<uint64_t, 1> operator[](size_t i) {
-        return ValueProxy<uint64_t, 1>(data[i / 64], i % 64);
-    }
-
-};
-
-Pattern get_pattern(Word guess, Word target) {
-    static uint8_t counts['z' + 1];
-    // clear counts array
-    memset(&counts['a'], 0, 'z' - 'a' + 1);
-    Pattern out;
-    // first resolve greens and add to counts
-    for (int i = 0; i < WORD_LENGTH; i++) {
-        if (guess[i] == target[i]) {
-            out[i] = GREEN;
-        } else {
-            counts[(int)target[i]]++;
+    bool operator==(const Possible& other) {
+        if (len != other.len) {
+            return false;
         }
+        for (size_t i = 0; i < data_len; i++) {
+            if (data[i] != other.data[i]) {
+                return false;
+            }
+        }
+        return true;
     }
-    // next go through counts to add yellows
-    for (int i = 0; i < WORD_LENGTH; i++) {
-        char c = guess[i];
-        if (c != target[i]) {
-            uint8_t value = counts[(int)c];
-            if (value > 0) {
-                out[i] = YELLOW;
+
+    void constrain(Word guess, Word answer) {
+        Pattern target = get_pattern(guess, answer);
+        for (size_t i = 0; i < data_len; i++) {
+            uint64_t mask = data[i];
+            while (mask) {
+                int bit = std::countr_zero(mask);
+                size_t real_i = (i * 64) + bit;
+                if (target != get_pattern(guess, all_solutions[real_i].data())) {
+                    data[i] &= ~(1 << bit);
+                    count--;
+                    key ^= solution_zobrist_keys[real_i];
+                }
+                mask &= (mask - 1);
             }
         }
     }
-    return out;
-}
 
-void update_possible(Possible& possible, Word guess, Word answer) {
-    Pattern target = get_pattern(guess, answer);
-    for (uint32_t i = 0; i < possible.data_len; i++) {
-        if (possible.data[i] == 0) {
-            continue;
+    size_t get_first() {
+        for (size_t i = 0; i < data_len; i++) {
+            if (data[i] != 0) {
+                int bit = std::countr_zero(data[i]);
+                return (i * 64) + bit;
+            }
         }
-        if (target != get_pattern(guess, all_solutions[i].data())) {
-            possible[i] = false;
-        }
+        std::unreachable();
     }
-}
-
-
-// searcher
-
-class Tree {
-
-public:
-
-    double expected_value;
-
-    // values can be null pointers
-    std::something<Pattern, Tree*> data;
 
 };
 
-Tree search(Possible* possible_stack) {
-    Possible& possible = possible_stack[0];
-    if (possible.count == 1) {
-    }
-}
-
-
-int main(int argc, char** argv) {
-    if (argc < 2) {
-        error("Expected at least 2 command line arguments, got %i", argc);
-    }
-    char** starters = &argv[2];
-    all_guesses = load_word_list_from_file("guesses.txt");
-    all_solutions = load_word_list_from_file("solutions.txt");
+namespace std {
+    template <>
+    struct hash<Possible> {
+        ::uint64_t operator()(const Possible& value) {
+            return value.key;
+        }
+    };
 }
