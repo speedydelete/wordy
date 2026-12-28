@@ -9,8 +9,8 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <concepts>
+#include <iterator>
 #include <functional>
-#include <utility>
 #include <bit>
 #include <random>
 #include <array>
@@ -44,8 +44,23 @@ T* safe_malloc() {
 
 
 using Word = const char*;
-using WordArray = std::array<char, WORD_LENGTH>;
-using WordList = std::vector<WordArray>;
+using WordArray = std::array<char, WORD_LENGTH + 1>;
+
+class WordList {
+
+public:
+
+    std::vector<WordArray> data;
+
+    Word operator[](size_t i) const {
+        return data[i].data();
+    }
+
+    size_t size() const {
+        return data.size();
+    }
+
+};
 
 WordList all_guesses;
 WordList all_solutions;
@@ -53,38 +68,42 @@ WordList all_solutions;
 std::vector<uint64_t> solution_zobrist_keys;
 
 WordList load_word_list_from_file(const char* path) {
+    #define file_error() error("Error while reading file '%s': %s", path, strerror(errno))
     FILE* file = fopen(path, "r");
-    if (file == NULL) {
-        error("Error while reading file '%s': %s", path, strerror(errno));
+    if (file == nullptr) {
+        file_error();
     }
     WordList out;
     size_t i = 0;
     WordArray current_word;
+    current_word.fill('\0');
     char c;
     while (true) {
         c = fgetc(file);
         if (c == EOF) {
             if (ferror(file)) {
                 fclose(file);
-                error("Error while reading file '%s': %s", path, strerror(errno));
+                file_error();
             } else {
                 break;
             }
         } else if (c == '\n') {
-            out.push_back(current_word);
+            out.data.push_back(current_word);
             i = 0;
+            current_word.fill('\0');
         } else {
             current_word[i] = c;
             i++;
         }
     }
     fclose(file);
+    #undef file_error
     return out;
 }
 
 void load_word_lists() {
-    all_guesses = load_word_list_from_file("guesses.txt");
-    all_solutions = load_word_list_from_file("solutions.txt");
+    all_guesses = load_word_list_from_file("data/guesses.txt");
+    all_solutions = load_word_list_from_file("data/solutions.txt");
     std::mt19937_64 rng(std::random_device{}());
     std::uniform_int_distribution<uint64_t> dist(0, UINT64_MAX);
     for (size_t i = 0; i < all_solutions.size(); i++) {
@@ -123,12 +142,22 @@ const int GRAY = 0;
 const int YELLOW = 1;
 const int GREEN = 2;
 
+using PatternBase = uint32_t;
+
 class Pattern {
 
 public:
 
     // 5 fields, each field is 2 bits long
-    uint32_t data = 0;
+    PatternBase data;
+
+    Pattern() {
+        this->data = 0;
+    }
+
+    Pattern(PatternBase data) {
+        this->data = data;
+    }
 
     int operator[](int i) const {
         return (data >> (2 * i)) & 3;
@@ -140,16 +169,30 @@ public:
 
     bool operator==(const Pattern& other) const = default;
 
+    bool operator<(const Pattern& other) const {
+        return data < other.data;
+    }
+
+    void print() const {
+        // static constexpr const char* SYMBOLS[4] = {"B","Y","G","?"};
+        static constexpr const char* SYMBOLS[4] = {"⬛","🟨","🟩","?"};
+        for (int i = 0; i < WORD_LENGTH; i++) {
+            printf("%s", SYMBOLS[(data >> (i * 2)) & 3]);
+        }
+    }
+
 };
 
 namespace std {
     template <>
     struct hash<Pattern> {
-        ::uint32_t operator()(const Pattern& value) {
-            return value.data;
+        ::size_t operator()(const Pattern& value) const noexcept {
+            return (::size_t)value.data;
         }
     };
 }
+
+const Pattern ALL_GREENS_PATTERN = Pattern(0b10'10'10'10'10);
 
 Pattern get_pattern(Word guess, Word answer) {
     static uint8_t counts['z' + 1];
@@ -177,6 +220,28 @@ Pattern get_pattern(Word guess, Word answer) {
     return out;
 }
 
+// std::vector<Pattern> all_patterns;
+
+// void init_all_patterns() {
+//     PatternBase max = (1ULL << (WORD_LENGTH * 2));
+//     for (PatternBase i = 0; i < max; i++) {
+//         // make sure there's no 3s
+//         bool found = false;
+//         PatternBase i2 = i;
+//         while (i2) {
+//             if ((i2 & 3) == 3) {
+//                 found = true;
+//                 break;
+//             }
+//             i2 >>= 2;
+//         }
+//         if (found) {
+//             continue;
+//         }
+//         all_patterns.push_back(Pattern(i));
+//     }
+// }
+
 
 class Possible {
 
@@ -192,62 +257,126 @@ public:
         len = all_solutions.size();
         count = len;
         data_len = (len + 64 - 1) / 64;
-        data.reserve(data_len);
-        for (size_t i = 0; i < data_len; i++) {
-            data[i] = UINT64_MAX;
+        data.assign(data_len, UINT64_MAX);
+        size_t mod = len % 64;
+        if (mod != 0) {
+            data.back() = (1ULL << mod) - 1;
         }
+    }
+
+    class Iterator {
+
+    public:
+
+        using iterator_concept = std::forward_iterator_tag;
+        using iterator_category = std::input_iterator_tag;
+        using value_type = size_t;
+        using difference_type = ptrdiff_t;
+        using reference = size_t;
+
+        const uint64_t* data = nullptr;
+        size_t data_len = 0;
+        size_t word_idx = 0;
+        uint64_t mask = 0;
+
+        constexpr Iterator() = default;
+
+        constexpr Iterator(const uint64_t* data_, size_t data_len_, size_t word_idx_) {
+            data = data_;
+            data_len = data_len_;
+            word_idx = word_idx_;
+            if (word_idx < data_len) {
+                mask = data[word_idx];
+                if (mask == 0) {
+                    advance();
+                }
+            }
+        }
+
+        constexpr void advance() {
+            while (++word_idx < data_len) {
+                if (data[word_idx] != 0) {
+                    mask = data[word_idx];
+                    return;
+                }
+            }
+            mask = 0;
+        }
+
+        constexpr value_type operator*() const {
+            return (word_idx * 64) + std::countr_zero(mask);
+        }
+
+        constexpr Iterator& operator++() {
+            mask &= (mask - 1);
+            if (mask == 0) {
+                advance();
+            }
+            return *this;
+        }
+
+        constexpr Iterator operator++(int) {
+            Iterator tmp = *this;
+            ++(*this);
+            return tmp;
+        }
+
+        constexpr bool operator==(const Iterator& other) const {
+            return word_idx == other.word_idx && mask == other.mask;
+        }
+
+    };
+
+    Iterator begin() const {
+        return Iterator(data.data(), data_len, 0);
+    }
+
+    Iterator end() const {
+        return Iterator(data.data(), data_len, data_len);
+    }
+
+    Iterator cbegin() const {
+        return begin();
+    }
+
+    Iterator cend() const {
+        return end();
     }
 
     bool operator[](size_t i) const {
-        return data[i];
+        return (data[i / 64] & (uint64_t{1} << (i % 64))) != 0;
     }
 
-    bool operator==(const Possible& other) {
-        if (len != other.len) {
-            return false;
-        }
-        for (size_t i = 0; i < data_len; i++) {
-            if (data[i] != other.data[i]) {
-                return false;
+    bool operator==(const Possible& other) const {
+        return len == other.len && count == other.count && data == other.data;
+    }
+
+    void constrain(Word guess, Pattern target) {
+        for (size_t i : *this) {
+            if (target != get_pattern(guess, all_solutions[i])) {
+                data[i / 64] &= ~(uint64_t{1} << (i % 64));
+                count--;
+                key ^= solution_zobrist_keys[i];
             }
         }
-        return true;
     }
 
     void constrain(Word guess, Word answer) {
-        Pattern target = get_pattern(guess, answer);
-        for (size_t i = 0; i < data_len; i++) {
-            uint64_t mask = data[i];
-            while (mask) {
-                int bit = std::countr_zero(mask);
-                size_t real_i = (i * 64) + bit;
-                if (target != get_pattern(guess, all_solutions[real_i].data())) {
-                    data[i] &= ~(1 << bit);
-                    count--;
-                    key ^= solution_zobrist_keys[real_i];
-                }
-                mask &= (mask - 1);
-            }
-        }
+        constrain(guess, get_pattern(guess, answer));
     }
 
-    size_t get_first() {
-        for (size_t i = 0; i < data_len; i++) {
-            if (data[i] != 0) {
-                int bit = std::countr_zero(data[i]);
-                return (i * 64) + bit;
-            }
-        }
-        std::unreachable();
+    size_t get_first() const {
+        return *begin();
     }
 
 };
 
+
 namespace std {
     template <>
     struct hash<Possible> {
-        ::uint64_t operator()(const Possible& value) {
-            return value.key;
+        ::size_t operator()(const Possible& value) const {
+            return (::size_t)value.key;
         }
     };
 }
