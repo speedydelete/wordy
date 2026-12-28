@@ -14,9 +14,16 @@
 
 class Node {
 
-private:
+public:
 
     static inline int indent_level;
+
+    Word guess;
+    double ev = INFINITY;
+
+    // values can be null pointers
+    // if the game terminates there
+    std::unordered_map<Pattern, const Node*> data;
 
     void print(bool recursive) const {
         if (!recursive) {
@@ -37,25 +44,16 @@ private:
         indent_level--;
     }
 
-public:
-
-    Word guess;
-    double ev = INFINITY;
-
-    // values can be null pointers
-    // if the game terminates there
-    std::unordered_map<Pattern, Node*> data;
-
-    void print() {
+    void print() const {
         print(false);
     }
 
 };
 
-const Node EMPTY_NODE = {
-    .guess = "aaaaa",
+const Node LOSE_NODE = {
+    .guess = "(lose)",
     .ev = INFINITY,
-    .data = std::unordered_map<Pattern, Node*>(),
+    .data = std::unordered_map<Pattern, const Node*>(),
 };
 
 
@@ -66,8 +64,8 @@ public:
     std::unordered_map<Possible, Node> trans_tables[MAX_GUESSES + 1];
 
     #define LOG true
-    #define LOG_SWAP false
-    #define LOG_DEPTH 1
+    #define LOG_SWAP true
+    #define LOG_DEPTH 2
 
     #if LOG
         private:
@@ -103,8 +101,8 @@ public:
             end_func();
             return out;
         }
-        static uint16_t buckets[PATTERN_COUNT];
-        memset(buckets, 0, sizeof(buckets));
+        // zero initialized
+        uint16_t buckets[PATTERN_COUNT] = {};
         for (size_t solution_i : possible) {
             buckets[get_pattern(guess_i, solution_i).value]++;
         }
@@ -120,11 +118,15 @@ public:
                 indent1();
                 printf("Running pattern ");
                 pattern.print();
-                printf("\n");
+                printf(" -> ");
                 fflush(stdout);
             }
             if (pattern == ALL_GREENS_PATTERN) {
                 out.data[pattern] = nullptr;
+                if (log1) {
+                    printf("win\n");
+                    fflush(stdout);
+                }
                 continue;
             }
             Possible next_possible = possible;
@@ -132,14 +134,26 @@ public:
             if (next_possible.count == possible.count) {
                 out.ev = INFINITY;
                 end_func();
+                if (log1) {
+                    printf("terrible guess, returning early\n");
+                    fflush(stdout);
+                }
                 return out;
             }
-            Node* child = search(next_possible, guess_number + 1);
+            const Node* child = search(next_possible, guess_number + 1);
             out.data[pattern] = child;
             out.ev += (count * child->ev) / possible.count;
             if (out.ev >= best_ev) {
                 end_func();
+                if (log1) {
+                    printf("cannot be optimal, returning early\n");
+                    fflush(stdout);
+                }
                 return out;
+            }
+            if (log1) {
+                printf("best guess: %s (ev = %.3f)\n", child->guess, child->ev);
+                fflush(stdout);
             }
         }
         end_func();
@@ -150,11 +164,12 @@ public:
         return search(possible, guess_i, guess_number, INFINITY);
     }
 
-    Node* search(Possible& possible, int guess_number) {
+    const Node* search(Possible& possible, int guess_number) {
+        if (guess_number >= MAX_GUESSES) {
+            return &LOSE_NODE;
+        }
         auto& trans_table = trans_tables[guess_number];
         start_func();
-        // this is getting triggered
-        // assert(possible.count > 0);
         auto cached = trans_table.find(possible);
         if (cached != trans_table.end()) {
             end_func();
@@ -177,7 +192,7 @@ public:
                 if (value.ev < out.ev) {
                     if (log2) {
                         indent2();
-                        printf("New best guess found!\n");
+                        printf("New best guess found (ev = %.3f)!\n", value.ev);
                         fflush(stdout);
                     }
                     out = value;
@@ -201,14 +216,11 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
     printf("Searching\n");
     // full tree of word
         // size_t guess_i = all_guesses.index_of("crane");
-        // Node tree = searcher.search(possible, guess_i, 0);
+        // const Node tree = searcher.search(possible, guess_i, 0);
     // best continuations
-        possible.constrain_slow("salet", Pattern(190));
-        printf("%zu possible solutions:\n", possible.count);
-        for (size_t i : possible) {
-            printf("    %s\n", all_solutions[i]);
-        }
-        Node& tree = *searcher.search(possible, 1);
+        possible.constrain_slow("salet", Pattern(189));
+        printf("%zu possible solutions\n", possible.count);
+        const Node& tree = *searcher.search(possible, 1);
     printf("\nTree:\n");
     tree.print();
 }

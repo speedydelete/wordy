@@ -14,10 +14,10 @@
 #endif
 
 const double GUESS_TIMES[MAX_GUESSES] = {
-    1,
-    1,
-    1,
-    1,
-    1,
-    1,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
 };
