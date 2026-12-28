@@ -3,10 +3,10 @@
 #include <stddef.h>
 #include <assert.h>
 #include <stdint.h>
+#include <string.h>
 #include <stdio.h>
 #include <math.h>
 #include <unordered_map>
-#include <map>
 
 #include "base.cpp"
 #include "params.cpp"
@@ -63,11 +63,11 @@ class Searcher {
 
 public:
 
-    std::unordered_map<Possible, Node> trans_table;
+    std::unordered_map<Possible, Node> trans_tables[MAX_GUESSES + 1];
 
     #define LOG true
     #define LOG_SWAP false
-    #define LOG_MAX 1
+    #define LOG_DEPTH 1
 
     #if LOG
         private:
@@ -78,11 +78,11 @@ public:
         #define start_func() indent_level++
         #define end_func() indent_level--
         #if !LOG_SWAP
-            #define log1 guess_number < LOG_MAX
-            #define log2 guess_number <= LOG_MAX
+            #define log1 guess_number < LOG_DEPTH
+            #define log2 guess_number <= LOG_DEPTH
         #else
-            #define log1 guess_number < LOG_MAX
-            #define log2 guess_number < LOG_MAX
+            #define log1 guess_number < LOG_DEPTH
+            #define log2 guess_number < LOG_DEPTH
         #endif
     #else
         #define log1 false
@@ -93,29 +93,29 @@ public:
         #define end_func()
     #endif
 
-    Node search(Possible& possible, Word guess, int guess_number) {
+    Node search(Possible& possible, size_t guess_i, int guess_number, double best_ev) {
         start_func();
         Node out;
-        out.guess = guess;
+        out.guess = all_guesses[guess_i];
+        out.ev = INFINITY;
         if (guess_number >= MAX_GUESSES) {
             out.ev = INFINITY;
             end_func();
             return out;
         }
-        std::map<Pattern, size_t> buckets;
-        // std::unordered_map<Pattern, size_t> buckets;
-        for (size_t j : possible) {
-            buckets[get_pattern(guess, all_solutions[j])]++;
-        }
-        // impossible case (hopefully)
-        if (buckets.size() == 1 && !buckets.contains(ALL_GREENS_PATTERN)) {
-            out.ev = INFINITY;
-            end_func();
-            return out;
+        static uint16_t buckets[PATTERN_COUNT];
+        memset(buckets, 0, sizeof(buckets));
+        for (size_t solution_i : possible) {
+            buckets[get_pattern(guess_i, solution_i).value]++;
         }
         // get expected value
-        double total_ev = 0.0;
-        for (const auto& [pattern, bucket_size] : buckets) {
+        out.ev = 1.0;
+        for (size_t i = 0; i < PATTERN_COUNT; i++) {
+            uint16_t count = buckets[i];
+            if (count == 0) {
+                continue;
+            }
+            Pattern pattern = Pattern(i);
             if (log1) {
                 indent1();
                 printf("Running pattern ");
@@ -128,19 +128,33 @@ public:
                 continue;
             }
             Possible next_possible = possible;
-            next_possible.constrain(guess, pattern);
-            assert(next_possible.count < possible.count);
+            next_possible.constrain(guess_i, pattern);
+            if (next_possible.count == possible.count) {
+                out.ev = INFINITY;
+                end_func();
+                return out;
+            }
             Node* child = search(next_possible, guess_number + 1);
             out.data[pattern] = child;
-            total_ev += static_cast<double>(bucket_size) * child->ev;
+            out.ev += (count * child->ev) / possible.count;
+            if (out.ev >= best_ev) {
+                end_func();
+                return out;
+            }
         }
-        out.ev = (total_ev / possible.count) + 1.0;
         end_func();
         return out;
     }
 
+    Node search(Possible& possible, size_t guess_i, int guess_number) {
+        return search(possible, guess_i, guess_number, INFINITY);
+    }
+
     Node* search(Possible& possible, int guess_number) {
+        auto& trans_table = trans_tables[guess_number];
         start_func();
+        // this is getting triggered
+        // assert(possible.count > 0);
         auto cached = trans_table.find(possible);
         if (cached != trans_table.end()) {
             end_func();
@@ -154,13 +168,12 @@ public:
         } else {
             out.ev = INFINITY;
             for (size_t i = 0; i < all_guesses.size(); i++) {
-                Word guess = all_guesses[i];
                 if (log2) {
                     indent2();
-                    printf("Running guess '%s'\n", guess);
+                    printf("Running guess '%s'\n", all_guesses[i]);
                     fflush(stdout);
                 }
-                Node value = search(possible, guess, guess_number);
+                Node value = search(possible, i, guess_number, out.ev);
                 if (value.ev < out.ev) {
                     if (log2) {
                         indent2();
@@ -182,15 +195,20 @@ public:
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
     load_word_lists();
+    precompute_patterns();
     Searcher searcher;
     Possible possible = Possible();
     printf("Searching\n");
     // full tree of word
-        Node tree = searcher.search(possible, "crane", 0);
+        // size_t guess_i = all_guesses.index_of("crane");
+        // Node tree = searcher.search(possible, guess_i, 0);
     // best continuations
-        // possible.constrain("salet", Pattern(0b10'01'00'00'00));
-        // printf("%zu possible answers\n", possible.count);
-        // Node& tree = *searcher.search(possible, 1);
+        possible.constrain_slow("salet", Pattern(190));
+        printf("%zu possible solutions:\n", possible.count);
+        for (size_t i : possible) {
+            printf("    %s\n", all_solutions[i]);
+        }
+        Node& tree = *searcher.search(possible, 1);
     printf("\nTree:\n");
     tree.print();
 }

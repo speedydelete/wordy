@@ -9,6 +9,10 @@
 #define MAX_GUESSES 6
 #endif
 
+#ifndef PATTERN_COUNT
+#define PATTERN_COUNT 243
+#endif
+
 const double GUESS_TIMES[MAX_GUESSES] = {
     1,
     1,

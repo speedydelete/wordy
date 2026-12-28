@@ -8,10 +8,11 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdarg.h>
-#include <concepts>
 #include <iterator>
 #include <functional>
 #include <bit>
+#include <utility>
+#include <algorithm>
 #include <random>
 #include <array>
 #include <vector>
@@ -58,6 +59,21 @@ public:
 
     size_t size() const {
         return data.size();
+    }
+
+    auto begin() {
+        return data.begin();
+    }
+
+    auto end() {
+        return data.end();
+    }
+
+    size_t index_of(Word word) {
+        WordArray array;
+        strncpy(array.data(), word, WORD_LENGTH + 1);
+        auto value = std::find(data.begin(), data.end(), array);
+        return std::distance(data.begin(), value);
     }
 
 };
@@ -112,72 +128,72 @@ void load_word_lists() {
 }
 
 
-template <typename T, int Mask>
-    requires std::integral<T>
-class ValueProxy {
-
-public:
-
-    T& value;
-    int shift;
-
-    ValueProxy(T& value, int shift) :
-        value(value),
-        shift(shift) {}
-
-    ValueProxy& operator=(int x) {
-        value &= ~(Mask << shift);
-        value |= (x << shift);
-        return *this;
-    }
-
-    operator int() const {
-        return (value >> shift) & Mask;
-    }
-
-};
-
-
 const int GRAY = 0;
 const int YELLOW = 1;
 const int GREEN = 2;
 
-using PatternBase = uint32_t;
+using PatternUint = uint8_t;
+
+int third_power(int x) {
+    int power = 1;
+    for (int i = 0; i < x; i++) {
+        power *= 3;
+    }
+    return power;
+}
 
 class Pattern {
 
+private:
+
+    class ValueProxy {
+    public:
+        PatternUint& value;
+        int power;
+        ValueProxy(PatternUint& value, int power) :
+            value(value),
+            power(power) {}
+        ValueProxy& operator=(size_t set_to) {
+            value -= ((value / power) % 3) * power;
+            value += set_to * power;
+            return *this;
+        }
+        operator int() const {
+            return (value / power) % 3;
+        }
+    };
+
 public:
 
-    // 5 fields, each field is 2 bits long
-    PatternBase data;
+    PatternUint value;
 
     Pattern() {
-        this->data = 0;
+        this->value = 0;
     }
 
-    Pattern(PatternBase data) {
-        this->data = data;
+    Pattern(PatternUint value) {
+        this->value = value;
     }
 
     int operator[](int i) const {
-        return (data >> (2 * i)) & 3;
+        return (value / third_power(i)) % 3;
     }
 
-    ValueProxy<uint32_t, 3> operator[](int i) {
-        return ValueProxy<uint32_t, 3>(data, i * 2);
+    ValueProxy operator[](int i) {
+        return ValueProxy(value, third_power(i));
     }
 
     bool operator==(const Pattern& other) const = default;
 
     bool operator<(const Pattern& other) const {
-        return data < other.data;
+        return value < other.value;
     }
 
     void print() const {
         // static constexpr const char* SYMBOLS[4] = {"B","Y","G","?"};
         static constexpr const char* SYMBOLS[4] = {"⬛","🟨","🟩","?"};
         for (int i = 0; i < WORD_LENGTH; i++) {
-            printf("%s", SYMBOLS[(data >> (i * 2)) & 3]);
+            printf("%s", SYMBOLS[(*this)[i]]);
         }
     }
 
@@ -187,18 +203,18 @@ namespace std {
     template <>
     struct hash<Pattern> {
         ::size_t operator()(const Pattern& value) const noexcept {
-            return (::size_t)value.data;
+            return (::size_t)value.value;
         }
     };
 }
 
-const Pattern ALL_GREENS_PATTERN = Pattern(0b10'10'10'10'10);
+const Pattern ALL_GREENS_PATTERN = Pattern(PATTERN_COUNT - 1);
 
-Pattern get_pattern(Word guess, Word answer) {
+Pattern get_pattern_slow(Word guess, Word answer) {
     static uint8_t counts['z' + 1];
     // clear counts array
     memset(&counts['a'], 0, 'z' - 'a' + 1);
-    Pattern out;
+    Pattern out = Pattern(0);
     // first resolve greens and add to counts
     for (int i = 0; i < WORD_LENGTH; i++) {
         if (guess[i] == answer[i]) {
@@ -209,15 +225,32 @@ Pattern get_pattern(Word guess, Word answer) {
     }
     // next go through counts to add yellows
     for (int i = 0; i < WORD_LENGTH; i++) {
-        char c = guess[i];
+        int c = guess[i];
         if (c != answer[i]) {
-            uint8_t value = counts[(int)c];
+            uint8_t value = counts[c];
             if (value > 0) {
                 out[i] = YELLOW;
+                counts[c]--;
             }
         }
     }
     return out;
+}
+
+std::vector<std::vector<Pattern>> precomputed_patterns;
+
+void precompute_patterns() {
+    for (size_t i = 0; i < all_guesses.size(); i++) {
+        std::vector<Pattern> data;
+        for (size_t j = 0; j < all_solutions.size(); j++) {
+            data.push_back(get_pattern_slow(all_guesses[i], all_solutions[j]));
+        }
+        precomputed_patterns.push_back(std::move(data));
+    }
+}
+
+Pattern get_pattern(size_t guess_i, size_t solution_i) {
+    return precomputed_patterns[guess_i][solution_i];
 }
 
 // std::vector<Pattern> all_patterns;
@@ -351,18 +384,28 @@ public:
         return len == other.len && count == other.count && data == other.data;
     }
 
-    void constrain(Word guess, Pattern target) {
+    void constrain(size_t guess_i, Pattern target) {
         for (size_t i : *this) {
-            if (target != get_pattern(guess, all_solutions[i])) {
-                data[i / 64] &= ~(uint64_t{1} << (i % 64));
+            if (target != get_pattern(guess_i, i)) {
+                data[i / 64] &= ~((uint64_t)1 << (i % 64));
                 count--;
                 key ^= solution_zobrist_keys[i];
             }
         }
     }
 
-    void constrain(Word guess, Word answer) {
-        constrain(guess, get_pattern(guess, answer));
+    void constrain_slow(Word guess, Pattern target) {
+        for (size_t i : *this) {
+            if (target != get_pattern_slow(guess, all_solutions[i])) {
+                data[i / 64] &= ~((uint64_t)1 << (i % 64));
+                count--;
+                key ^= solution_zobrist_keys[i];
+            }
+        }
+    }
+
+    void constrain_slow(Word guess, Word answer) {
+        constrain_slow(guess, get_pattern_slow(guess, answer));
     }
 
     size_t get_first() const {
@@ -370,7 +413,6 @@ public:
     }
 
 };
-
 
 namespace std {
     template <>
