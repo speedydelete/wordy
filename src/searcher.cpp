@@ -66,8 +66,8 @@ public:
     std::unordered_map<Possible, Node> trans_table;
 
     #define LOG true
-    #define LOG_SWAP true
-    #define LOG_MAX 2
+    #define LOG_SWAP false
+    #define LOG_MAX 1
 
     #if LOG
         private:
