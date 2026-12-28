@@ -118,7 +118,7 @@ public:
         for (const auto& [pattern, bucket_size] : buckets) {
             if (log1) {
                 indent1();
-                printf("Testing pattern ");
+                printf("Running pattern ");
                 pattern.print();
                 printf("\n");
                 fflush(stdout);
@@ -157,7 +157,7 @@ public:
                 Word guess = all_guesses[i];
                 if (log2) {
                     indent2();
-                    printf("Testing guess '%s'\n", guess);
+                    printf("Running guess '%s'\n", guess);
                     fflush(stdout);
                 }
                 Node value = search(possible, guess, guess_number);
