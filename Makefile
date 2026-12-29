@@ -4,7 +4,7 @@ CXX = clang++
 CXXFLAGS = -g -fdiagnostics-color=always -std=c++23 -Wall -Werror -Wpedantic -Wextra
 CXXFLAGS += -O3 -march=native -mtune=native -flto -fvisibility=hidden -fvisibility-inlines-hidden -fno-stack-protector -fomit-frame-pointer
 
-# CXXFLAGS += -fsanitize=address,undefined
+CXXFLAGS += -fsanitize=address,undefined
 
 SEARCHER_SRC = src/searcher.cpp
 SEARCHER_SRCS = src/searcher.cpp src/base.cpp src/params.cpp

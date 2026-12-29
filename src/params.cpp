@@ -1,23 +1,46 @@
 
 #pragma once
 
-#ifndef WORD_LENGTH
-#define WORD_LENGTH 5
-#endif
+#include <stddef.h>
+#include <stdint.h>
+#include <math.h>
 
-#ifndef MAX_GUESSES
-#define MAX_GUESSES 6
-#endif
 
-#ifndef PATTERN_COUNT
-#define PATTERN_COUNT 243
-#endif
+constexpr int WORD_LENGTH = 5;
+using PatternUint = uint8_t;
+constexpr PatternUint PATTERN_COUNT = 243;
 
-const double GUESS_TIMES[MAX_GUESSES] = {
+constexpr int MAX_GUESSES = 6;
+
+using WordIndex = uint16_t;
+constexpr WordIndex SOLUTION_COUNT = 2313;
+
+constexpr WordIndex ENTROPY_SEARCH_SORT_THRESHOLD = 10;
+
+constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
     1.0,
-    1.0,
-    1.0,
-    1.0,
-    1.0,
-    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    INFINITY,
+};
+
+constexpr double PER_GUESS_EVS[MAX_GUESSES + 1] = {
+    TOTAL_GUESS_EVS[0],
+    TOTAL_GUESS_EVS[1] - TOTAL_GUESS_EVS[0],
+    TOTAL_GUESS_EVS[2] - TOTAL_GUESS_EVS[1],
+    TOTAL_GUESS_EVS[3] - TOTAL_GUESS_EVS[2],
+    TOTAL_GUESS_EVS[4] - TOTAL_GUESS_EVS[3],
+    TOTAL_GUESS_EVS[5] - TOTAL_GUESS_EVS[4],
+    TOTAL_GUESS_EVS[6] - TOTAL_GUESS_EVS[5],
+};
+
+constexpr int POWERS_OF_3[WORD_LENGTH] = {
+    1,
+    3,
+    9,
+    27,
+    81,
 };
