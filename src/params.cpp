@@ -37,6 +37,15 @@ constexpr double PER_GUESS_EVS[MAX_GUESSES + 1] = {
     TOTAL_GUESS_EVS[6] - TOTAL_GUESS_EVS[5],
 };
 
+constexpr double PER_GUESS_5050_EVS[MAX_GUESSES] = {
+    PER_GUESS_EVS[0] + (PER_GUESS_EVS[1] / 2),
+    PER_GUESS_EVS[1] + (PER_GUESS_EVS[2] / 2),
+    PER_GUESS_EVS[2] + (PER_GUESS_EVS[3] / 2),
+    PER_GUESS_EVS[3] + (PER_GUESS_EVS[4] / 2),
+    PER_GUESS_EVS[4] + (PER_GUESS_EVS[5] / 2),
+    PER_GUESS_EVS[5] + (PER_GUESS_EVS[6] / 2),
+};
+
 constexpr int POWERS_OF_3[WORD_LENGTH] = {
     1,
     3,

@@ -133,7 +133,7 @@ public:
             return PER_GUESS_EVS[guess_number];
         } else if (possible.count == 2) {
             end_func();
-            return PER_GUESS_EVS[guess_number] + (PER_GUESS_EVS[guess_number + 1] / 2);
+            return PER_GUESS_5050_EVS[guess_number];
         } else {
             auto& trans_table = trans_tables[guess_number];
             auto cached = trans_table.find(possible);
@@ -170,64 +170,49 @@ public:
     void print_tree(const Possible& possible, int guess_number, int indent = 0) const {
         if (possible.count == 0) {
             printf("(no possible solutions)\n");
-            return;
-        }
-        if (guess_number >= MAX_GUESSES) {
-            printf("(lose, %u remaining)\n", static_cast<unsigned>(possible.count));
-            return;
-        }
-        if (possible.count == 1) {
-            WordIndex word = *possible.begin();
+        } else if (guess_number >= MAX_GUESSES) {
+            printf("(lose, %zu remaining)\n", (size_t)possible.count);
+        } else if (possible.count == 1) {
+            Word word = solutions[*possible.begin()];
             if (indent == 0) {
-                printf("%s (ev = 1.000) -> win\n", solutions[word]);
+                printf("%s (ev = %.3f) -> win\n", word, PER_GUESS_EVS[guess_number]);
             } else {
-                printf("%s (win)\n", solutions[word]);
+                printf("%s (win, ev = %.3f)\n", word, PER_GUESS_EVS[guess_number]);
             }
-            return;
-        }
-        if (possible.count == 2) {
-            auto it = possible.begin();
-            WordIndex word1 = *it;
-            WordIndex word2 = *std::next(it);
-            if (guess_number + 1 >= MAX_GUESSES) {
-                printf("%s or %s (lose, unsolvable)\n", solutions[word1], solutions[word2]);
-            } else {
-                printf("%s or %s (50/50, ev = 1.500)\n", solutions[word1], solutions[word2]);
+        } else if (possible.count == 2) {
+            Word word1 = solutions[*possible.begin()];
+            Word word2 = solutions[*std::next(possible.begin())];
+            printf("%s or %s (50/50, ev = %.3f)\n", word1, word2, PER_GUESS_5050_EVS[guess_number]);
+        } else {
+            const auto& trans_table = trans_tables[guess_number];
+            auto cached = trans_table.find(possible);
+            if (cached == trans_table.end()) {
+                printf("(not in trans table, %zu remaining)\n", (size_t)possible.count);
+                return;
             }
-            return;
-        }
-        if (guess_number == MAX_GUESSES - 1) {
-            printf("(lose, %u remaining)\n", static_cast<unsigned>(possible.count));
-            return;
-        }
-        const auto& trans_table = trans_tables[guess_number];
-        auto cached = trans_table.find(possible);
-        if (cached == trans_table.end()) {
-            printf("(not in transposition table, %u remaining)\n", static_cast<unsigned>(possible.count));
-            return;
-        }
-        const Entry& entry = cached->second;
-        WordIndex guess_i = entry.guess;
-        printf("%s (ev = %.3f)\n", guesses[guess_i], entry.ev);
-        uint16_t buckets[PATTERN_COUNT] = {};
-        for (WordIndex solution_i : possible) {
-            buckets[get_pattern_guess_solution(guess_i, solution_i).value]++;
-        }
-        for (PatternUint p = 0; p < PATTERN_COUNT; p++) {
-            if (buckets[p] == 0) {
-                continue;
+            const Entry& entry = cached->second;
+            WordIndex guess_i = entry.guess;
+            printf("%s (ev = %.3f)\n", guesses[guess_i], entry.ev);
+            uint16_t buckets[PATTERN_COUNT] = {};
+            for (WordIndex solution_i : possible) {
+                buckets[get_pattern_guess_solution(guess_i, solution_i).value]++;
             }
-            Pattern pattern(p);
-            printf("%*s", (indent + 1) * 4, "");
-            pattern.print();
-            printf(" -> ");
-            if (pattern == ALL_GREENS_PATTERN) {
-                printf("win\n");
-                continue;
+            for (PatternUint p = 0; p < PATTERN_COUNT; p++) {
+                if (buckets[p] == 0) {
+                    continue;
+                }
+                Pattern pattern(p);
+                printf("%*s", (indent + 1) * 4, "");
+                pattern.print();
+                printf(" -> ");
+                if (pattern == ALL_GREENS_PATTERN) {
+                    printf("win\n");
+                    continue;
+                }
+                Possible next_possible = possible;
+                next_possible.constrain(guess_i, pattern);
+                print_tree(next_possible, guess_number + 1, indent + 1);
             }
-            Possible next_possible = possible;
-            next_possible.constrain(guess_i, pattern);
-            print_tree(next_possible, guess_number + 1, indent + 1);
         }
     }
 
