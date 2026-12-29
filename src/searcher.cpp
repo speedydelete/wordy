@@ -27,8 +27,8 @@ public:
     uint64_t branches = 0;
 
     #define LOG true
-    #define LOG_SWAP true
-    #define LOG_DEPTH 2
+    #define LOG_SWAP false
+    #define LOG_DEPTH 1
 
     #if LOG
         private:
@@ -120,7 +120,7 @@ public:
                 printf("Running pattern ");
                 pattern.print();
                 printf(" -> ");
-                if (guess_number != LOG_DEPTH - 1) {
+                if (guess_number + 1 < LOG_DEPTH + !LOG_SWAP) {
                     printf("\n");
                 }
                 fflush(stdout);
@@ -131,7 +131,7 @@ public:
             // more early exit
             min_total_ev += (child_ev - PER_GUESS_EVS[guess_number + 1]) * ((double)count / possible.count);
             if (min_total_ev >= best_ev) {
-                if (log1 && guess_number == LOG_DEPTH - 1) {
+                if (log1 && !(guess_number + 1 < LOG_DEPTH + !LOG_SWAP)) {
                     printf("cannot be optimal, returning early\n");
                     fflush(stdout);
                 }
@@ -139,7 +139,7 @@ public:
                 return min_total_ev;
             }
             total_ev += child_ev * count;
-            if (log1 && guess_number == LOG_DEPTH - 1) {
+            if (log1 && !(guess_number + 1 < LOG_DEPTH + !LOG_SWAP)) {
                 printf("ev = %.3f\n", child_ev);
                 fflush(stdout);
             }
@@ -288,13 +288,13 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
     Searcher searcher = Searcher();
     Possible possible = Possible();
     // full tree of word
-        // WordIndex guess_i = guesses.index_of("crane");
-        // int guess_number = 0;
-        // #define run searcher.search(possible, guess_i, guess_number);
+        WordIndex guess_i = guesses.index_of("crane");
+        int guess_number = 0;
+        #define run searcher.search(possible, guess_i, guess_number);
     // best continuations
-        possible.constrain_slow("salet", Pattern(0));
-        int guess_number = 1;
-        #define run searcher.search(possible, guess_number);
+        // possible.constrain_slow("salet", Pattern(0));
+        // int guess_number = 1;
+        // #define run searcher.search(possible, guess_number);
     printf("%zu possible solutions\n", (size_t)possible.count);
     printf("Searching\n");
     run;
