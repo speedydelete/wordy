@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <math.h>
 #include <iterator>
+#include <algorithm>
+#include <vector>
 #include <unordered_map>
 
 #include "base.cpp"
@@ -21,6 +23,8 @@ public:
     };
 
     std::unordered_map<Possible, Entry> trans_tables[MAX_GUESSES + 1];
+
+    uint64_t branches = 0;
 
     #define LOG true
     #define LOG_SWAP true
@@ -50,12 +54,24 @@ public:
         #define end_func()
     #endif
 
+    struct SortGuess {
+        WordIndex word;
+        double score;
+    };
+
+    std::vector<SortGuess> sort_buffers[MAX_GUESSES + 1];
+
+    Searcher() {
+        for (size_t i = 0; i < MAX_GUESSES + 1; i++) {
+            sort_buffers[i].resize(guesses.size());
+        }
+    }
+
     double search(Possible& possible, WordIndex guess_i, int guess_number, double best_ev = INFINITY) {
         start_func();
-        double ev = PER_GUESS_EVS[guess_number];
         if (guess_number >= MAX_GUESSES) {
             end_func();
-            return ev;
+            return PER_GUESS_EVS[guess_number];
         }
         // zero initialized
         uint16_t buckets[PATTERN_COUNT] = {};
@@ -64,7 +80,7 @@ public:
         bool is_terrible = true;
         Pattern prev = INVALID_PATTERN;
         for (WordIndex solution_i : possible) {
-            Pattern pattern = get_pattern_guess_solution(guess_i, solution_i);
+            Pattern pattern = get_pattern(guess_i, solution_i);
             buckets[pattern.value]++;
             if (is_terrible) {
                 if (pattern == ALL_GREENS_PATTERN || (pattern != prev && prev != INVALID_PATTERN)) {
@@ -78,8 +94,22 @@ public:
             end_func();
             return INFINITY;
         }
+        // early exit based on minimum cost of each bucket
+        double min_total_ev = PER_GUESS_EVS[guess_number];
+        for (int i = 0; i < PATTERN_COUNT; i++) {
+            uint16_t count = buckets[i];
+            if (count > 0 && Pattern(i) != ALL_GREENS_PATTERN) {
+                min_total_ev += PER_GUESS_EVS[guess_number + 1] * ((double)count / possible.count);
+                if (min_total_ev >= best_ev) {
+                    end_func();
+                    return min_total_ev;
+                }
+            }
+        }
         // get expected value
-        for (PatternUint i = 0; i < PATTERN_COUNT; i++) {
+        double total_ev = 0;
+        // we can use PATTERN_COUNT - 1 here because ALL_GREENS_PATTERN doesn't change the EV, it's a win
+        for (PatternUint i = 0; i < PATTERN_COUNT - 1; i++) {
             uint16_t count = buckets[i];
             if (count == 0) {
                 continue;
@@ -95,35 +125,45 @@ public:
                 }
                 fflush(stdout);
             }
-            if (pattern == ALL_GREENS_PATTERN) {
-                if (log1 && guess_number == LOG_DEPTH - 1) {
-                    printf("win\n");
-                    fflush(stdout);
-                }
-                continue;
-            }
             Possible next_possible = possible;
             next_possible.constrain(guess_i, pattern);
             double child_ev = search(next_possible, guess_number + 1);
-            ev += child_ev * ((double)count / possible.count);
-            if (ev >= best_ev) {
+            // more early exit
+            min_total_ev += (child_ev - PER_GUESS_EVS[guess_number + 1]) * ((double)count / possible.count);
+            if (min_total_ev >= best_ev) {
                 if (log1 && guess_number == LOG_DEPTH - 1) {
                     printf("cannot be optimal, returning early\n");
                     fflush(stdout);
                 }
                 end_func();
-                return ev;
+                return min_total_ev;
             }
+            total_ev += child_ev * count;
             if (log1 && guess_number == LOG_DEPTH - 1) {
                 printf("ev = %.3f\n", child_ev);
                 fflush(stdout);
             }
         }
         end_func();
-        return ev;
+        return PER_GUESS_EVS[guess_number] + (total_ev / possible.count);
+    }
+
+    double get_entropy_score(Possible& possible, WordIndex guess_i) {
+        // zero initialized
+        uint16_t buckets[PATTERN_COUNT] = {};
+        for (WordIndex solution_i : possible) {
+            buckets[get_pattern(guess_i, solution_i).value]++;
+        }
+        uint64_t sum = 0;
+        for (PatternUint i = 0; i < PATTERN_COUNT - 1; i++) {
+            uint64_t c = buckets[i];
+            sum += c * c;
+        }
+        return sum;
     }
 
     double search(Possible& possible, int guess_number) {
+        branches++;
         if (guess_number >= MAX_GUESSES) {
             return PER_GUESS_EVS[MAX_GUESSES];
         }
@@ -144,21 +184,44 @@ public:
             Entry out;
             out.guess = 0;
             out.ev = INFINITY;
-            for (WordIndex i = 0; i < guesses.size(); i++) {
-                if (log2) {
-                    indent2();
-                    printf("Running guess '%s'\n", guesses[i]);
-                    fflush(stdout);
+            #define test_guess() \
+                if (log2) { \
+                    indent2(); \
+                    printf("Running guess '%s'\n", guesses[i]); \
+                    fflush(stdout); \
+                } \
+                double ev = search(possible, i, guess_number, out.ev); \
+                if (ev < out.ev) { \
+                    if (log2) { \
+                        indent2(); \
+                        printf("New best guess found (ev = %.3f)!\n", ev); \
+                        fflush(stdout); \
+                    } \
+                    out.guess = i; \
+                    out.ev = ev; \
                 }
-                double ev = search(possible, i, guess_number, out.ev);
-                if (ev < out.ev) {
-                    if (log2) {
-                        indent2();
-                        printf("New best guess found (ev = %.3f)!\n", ev);
-                        fflush(stdout);
+            if (possible.count < ENTROPY_SEARCH_SORT_THRESHOLD) {
+                for (WordIndex i : possible) {
+                    test_guess();
+                }
+                for (WordIndex i = 0; i < guesses.size(); i++) {
+                    if (i < SOLUTION_COUNT && possible[i]) {
+                        continue;
                     }
-                    out.guess = i;
-                    out.ev = ev;
+                    test_guess();
+                }
+            } else {
+                std::vector<SortGuess>& data = sort_buffers[guess_number];
+                for (WordIndex i = 0; i < guesses.size(); i++) {
+                    data[i].word = i;
+                    data[i].score = get_entropy_score(possible, i);
+                }
+                std::sort(data.begin(), data.end(), [](const SortGuess& x, const SortGuess& y) -> bool {
+                    return x.score < y.score;
+                });
+                for (auto [i, _] : data) {
+                    
+                    test_guess();
                 }
             }
             trans_table[possible] = out;
@@ -195,13 +258,13 @@ public:
             printf("%s (ev = %.3f)\n", guesses[guess_i], entry.ev);
             uint16_t buckets[PATTERN_COUNT] = {};
             for (WordIndex solution_i : possible) {
-                buckets[get_pattern_guess_solution(guess_i, solution_i).value]++;
+                buckets[get_pattern(guess_i, solution_i).value]++;
             }
-            for (PatternUint p = 0; p < PATTERN_COUNT; p++) {
-                if (buckets[p] == 0) {
+            for (PatternUint i = 0; i < PATTERN_COUNT; i++) {
+                if (buckets[i] == 0) {
                     continue;
                 }
-                Pattern pattern(p);
+                Pattern pattern = Pattern(i);
                 printf("%*s", (indent + 1) * 4, "");
                 pattern.print();
                 printf(" -> ");
@@ -222,17 +285,20 @@ public:
 int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
     load_word_lists();
     precompute_patterns();
-    Searcher searcher;
+    Searcher searcher = Searcher();
     Possible possible = Possible();
     // full tree of word
         // WordIndex guess_i = guesses.index_of("crane");
-        // const Node tree = searcher.search(possible, guess_i, 0);
+        // int guess_number = 0;
+        // #define run searcher.search(possible, guess_i, guess_number);
     // best continuations
-        possible.constrain_slow("salet", Pattern(189));
+        possible.constrain_slow("salet", Pattern(0));
         int guess_number = 1;
+        #define run searcher.search(possible, guess_number);
     printf("%zu possible solutions\n", (size_t)possible.count);
     printf("Searching\n");
-    searcher.search(possible, guess_number);
+    run;
+    printf("\nSearch complete, %llu branches\n", (unsigned long long int)searcher.branches);
     printf("\nTree:\n");
     searcher.print_tree(possible, guess_number);
 }

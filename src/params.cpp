@@ -15,7 +15,7 @@ constexpr int MAX_GUESSES = 6;
 using WordIndex = uint16_t;
 constexpr WordIndex SOLUTION_COUNT = 2313;
 
-constexpr WordIndex ENTROPY_SEARCH_SORT_THRESHOLD = 10;
+constexpr WordIndex ENTROPY_SEARCH_SORT_THRESHOLD = 64;
 
 constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
     1.0,

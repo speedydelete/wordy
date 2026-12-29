@@ -13,7 +13,6 @@
 #include <iterator>
 #include <functional>
 #include <bit>
-#include <utility>
 #include <algorithm>
 #include <random>
 #include <array>
@@ -220,32 +219,18 @@ Pattern get_pattern_slow(Word guess, Word answer) {
     return out;
 }
 
-std::vector<std::vector<Pattern>> precomputed_patterns_guesses_solutions;
-std::vector<std::vector<Pattern>> precomputed_patterns_solutions_solutions;
+std::vector<Pattern> precomputed_patterns;
 
 void precompute_patterns() {
     for (WordIndex i = 0; i < guesses.size(); i++) {
-        std::vector<Pattern> data;
         for (WordIndex j = 0; j < solutions.size(); j++) {
-            data.push_back(get_pattern_slow(guesses[i], solutions[j]));
+            precomputed_patterns.push_back(get_pattern_slow(guesses[i], solutions[j]));
         }
-        precomputed_patterns_guesses_solutions.push_back(std::move(data));
-    }
-    for (WordIndex i = 0; i < solutions.size(); i++) {
-        std::vector<Pattern> data;
-        for (WordIndex j = 0; j < solutions.size(); j++) {
-            data.push_back(get_pattern_slow(solutions[i], solutions[j]));
-        }
-        precomputed_patterns_solutions_solutions.push_back(std::move(data));
     }
 }
 
-Pattern get_pattern_guess_solution(WordIndex guess_i, WordIndex solution_i) {
-    return precomputed_patterns_guesses_solutions[guess_i][solution_i];
-}
-
-Pattern get_pattern_solution_solution(WordIndex guess_i, WordIndex solution_i) {
-    return precomputed_patterns_solutions_solutions[guess_i][solution_i];
+Pattern get_pattern(WordIndex guess_i, WordIndex solution_i) {
+    return precomputed_patterns[guess_i * SOLUTION_COUNT + solution_i];
 }
 
 // std::vector<Pattern> all_patterns;
@@ -277,7 +262,6 @@ public:
 
     static constexpr size_t DATA_LENGTH = ceil_div(SOLUTION_COUNT, 64);
 
-    WordIndex len = SOLUTION_COUNT;
     WordIndex count = SOLUTION_COUNT;
     std::array<uint64_t, DATA_LENGTH> data = []() -> auto {
         std::array<uint64_t, DATA_LENGTH> out;
@@ -380,7 +364,7 @@ public:
     }
 
     bool operator==(const Possible& other) const {
-        return len == other.len && count == other.count && data == other.data;
+        return count == other.count && data == other.data;
     }
 
     void constrain(WordIndex guess_i, Pattern target) {
@@ -390,7 +374,7 @@ public:
             while (mask) {
                 int bit = std::countr_zero(mask);
                 size_t real_i = (i * 64) + bit;
-                if (target != get_pattern_guess_solution(guess_i, real_i)) {
+                if (target != get_pattern(guess_i, real_i)) {
                     data[i] &= ~((uint64_t)1 << bit);
                     count--;
                     key ^= solution_zobrist_keys[real_i];
