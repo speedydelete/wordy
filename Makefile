@@ -19,4 +19,4 @@ searcher: $(SEARCHER_SRCS)
 	$(CXX) $(CXXFLAGS) $(SEARCHER_SRC) -o $@
 
 clean:
-	rm -f $(TARGETS)
+	rm $(TARGETS)
