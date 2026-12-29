@@ -408,10 +408,6 @@ public:
         constrain_slow(guess, get_pattern_slow(guess, answer));
     }
 
-    size_t get_first() const {
-        return *begin();
-    }
-
 };
 
 namespace std {

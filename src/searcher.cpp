@@ -17,7 +17,7 @@ public:
 
     static inline int indent_level;
 
-    size_t guess;
+    Word guess;
     double ev = INFINITY;
 
     // values can be null pointers
@@ -28,7 +28,7 @@ public:
         if (!recursive) {
             indent_level = 0;
         }
-        printf("%s (ev = %.3f)", all_guesses[guess], ev);
+        printf("%s (ev = %.3f)", guess, ev);
         if (data.size() == 1 && data.contains(ALL_GREENS_PATTERN)) {
             printf(" -> win\n");
         } else {
@@ -41,16 +41,16 @@ public:
                     printf(" -> win\n");
                 } else {
                     if (child->data.size() == 1 && child->data.contains(ALL_GREENS_PATTERN)) {
-                        printf(" -> %s (garunteed win)\n", all_guesses[child->guess]);
+                        printf(" -> %s (garunteed win)\n", child->guess);
                     } else if (child->data.size() == 2 && child->data.contains(ALL_GREENS_PATTERN)) {
                         const Node* other = nullptr;
-                        for (const auto& [pattern, child] : data) {
-                            if (child != nullptr) {
-                                other = child;
+                        for (const auto& [pattern, child2] : child->data) {
+                            if (child2 != nullptr) {
+                                other = child2;
                                 break;
                             }
                         }
-                        printf(" -> %s or %s (50/50)\n", all_guesses[child->guess], all_guesses[other->guess]);
+                        printf(" -> %s or %s (50/50)\n", child->guess, other->guess);
                     } else {
                         printf(" -> ");
                         child->print(true);
@@ -68,7 +68,7 @@ public:
 };
 
 const Node LOSE_NODE = {
-    .guess = SIZE_MAX,
+    .guess = "(lose)",
     .ev = INFINITY,
     .data = std::unordered_map<Pattern, const Node*>(),
 };
@@ -111,7 +111,7 @@ public:
     Node search(Possible& possible, size_t guess_i, int guess_number, double best_ev) {
         start_func();
         Node out;
-        out.guess = guess_i;
+        out.guess = all_guesses[guess_i];
         out.ev = INFINITY;
         if (guess_number >= MAX_GUESSES) {
             out.ev = INFINITY;
@@ -172,7 +172,7 @@ public:
                 return out;
             }
             if (log1 && guess_number == LOG_DEPTH - 1) {
-                printf("best guess: %s (ev = %.3f)\n", all_guesses[child->guess], child->ev);
+                printf("best guess: %s (ev = %.3f)\n", child->guess, child->ev);
                 fflush(stdout);
             }
         }
@@ -197,7 +197,7 @@ public:
         }
         Node out;
         if (possible.count == 1) {
-            out.guess = possible.get_first();
+            out.guess = all_solutions[*possible.begin()];
             out.ev = 1.0;
             out.data[ALL_GREENS_PATTERN] = nullptr;
         } else {
@@ -239,7 +239,11 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
         const Node tree = searcher.search(possible, guess_i, 0);
     // best continuations
         // possible.constrain_slow("salet", Pattern(189));
-        // printf("%zu possible solutions\n", possible.count);
+        // printf("%zu possible solutions:", possible.count);
+        // for (size_t i : possible) {
+        //     printf(" %s", all_solutions[i]);
+        // }
+        // printf("\n");
         // const Node& tree = *searcher.search(possible, 1);
     printf("\nTree:\n");
     tree.print();
