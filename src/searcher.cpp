@@ -27,9 +27,9 @@ public:
 
     uint64_t branches = 0;
 
-    #define LOG false
+    #define LOG true
     #define LOG_SWAP true
-    #define LOG_DEPTH 2
+    #define LOG_DEPTH 1
 
     #if LOG
         private:
@@ -216,8 +216,15 @@ public:
             total_ev += child_sum;
 
             if (log1 && !(guess_number + 1 < LOG_DEPTH + !LOG_SWAP)) {
-                printf("ev = %.3f\n", child_ev);
-                fflush(stdout);
+                auto& trans_table = trans_tables[guess_number];
+                auto cached = trans_table.find(next_possible);
+                if (cached != trans_table.end()) {
+                    printf("best guess: %s (ev = %.3f)\n", guesses[cached->second.guess], child_ev);
+                    fflush(stdout);
+                } else {
+                    printf("ev = %.3f\n", child_ev);
+                    fflush(stdout);
+                }
             }
         }
 
@@ -365,13 +372,13 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
     Searcher searcher = Searcher();
     Possible possible = Possible();
     // full tree of word
-        // WordIndex guess_i = guesses.index_of("crane");
-        // int guess_number = 0;
-        // #define run searcher.search(possible, guess_i, guess_number);
+        WordIndex guess_i = guesses.index_of("crane");
+        int guess_number = 0;
+        #define run searcher.search(possible, guess_i, guess_number);
     // best continuations
-        possible.constrain_slow("salet", Pattern(189));
-        int guess_number = 1;
-        #define run searcher.search(possible, guess_number);
+        // possible.constrain_slow("salet", Pattern(189));
+        // int guess_number = 1;
+        // #define run searcher.search(possible, guess_number);
     printf("%zu possible solutions\n", (size_t)possible.count);
     printf("Searching\n");
     run;
