@@ -6,17 +6,29 @@
 #include <math.h>
 
 
-constexpr int WORD_LENGTH = 5;
+// game controls
+
+// word length
+#define MACRO_WORD_LENGTH 5
+constexpr int WORD_LENGTH = MACRO_WORD_LENGTH;
 using PatternUint = uint8_t;
 constexpr PatternUint PATTERN_COUNT = 243;
 
+// max guesses
 constexpr int MAX_GUESSES = 6;
 
+// word list lengths
 using WordIndex = uint16_t;
+constexpr WordIndex GUESS_COUNT = 12972;
 constexpr WordIndex SOLUTION_COUNT = 2313;
 
+
+// search controls
+
+// theshold at which entropy search is used to prune
 constexpr WordIndex ENTROPY_SEARCH_SORT_THRESHOLD = 32;
 
+// maximum EV, should be very large but not infinite
 constexpr double MAX_EV = 1.0e+9;
 
 // GEV
@@ -29,6 +41,15 @@ constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
     6.0,
     MAX_EV,
 };
+
+
+// output controls
+
+// format specifier for EV
+#define EV_FORMAT "%.4g"
+
+// format specifier for time
+#define TIME_FORMAT "%.6f"
 
 // 2SEV
 // constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {

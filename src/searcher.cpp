@@ -1,13 +1,14 @@
 
 #include <stddef.h>
-#include <assert.h>
 #include <stdint.h>
+#include <string.h>
 #include <stdio.h>
 #include <math.h>
 #include <iterator>
 #include <algorithm>
 #include <array>
 #include <vector>
+#include <string>
 #include <unordered_map>
 
 #include "base.cpp"
@@ -25,7 +26,7 @@ public:
 
     std::unordered_map<Possible, Entry> trans_tables[MAX_GUESSES + 1];
 
-    uint64_t branches = 0;
+    unsigned long long int branches = 0;
 
     #define LOG true
     #define LOG_DEPTH 2
@@ -57,17 +58,18 @@ public:
 
     Searcher() {
         for (size_t i = 0; i < MAX_GUESSES + 1; i++) {
-            sort_buffers[i].resize(guesses.size());
+            sort_buffers[i].resize(GUESS_COUNT);
         }
     }
 
     struct BucketRef {
         double min_sum;
         uint16_t count;
-        PatternUint pattern;
+        Pattern pattern;
     };
 
-    double search(Possible& possible, WordIndex guess_i, int guess_number, double best_ev = MAX_EV) {
+    double get_best_continuations(Possible& possible, WordIndex guess_i, int guess_number, double best_ev = MAX_EV) {
+        branches++;
         start_func();
         if (guess_number >= MAX_GUESSES) {
             end_func();
@@ -76,7 +78,7 @@ public:
 
         uint16_t buckets[PATTERN_COUNT] = {};
         WordIndex sol_buf[SOLUTION_COUNT];
-        PatternUint pat_buf[SOLUTION_COUNT];
+        Pattern pat_buf[SOLUTION_COUNT];
         size_t saved = 0;
 
         bool is_terrible = true;
@@ -85,10 +87,10 @@ public:
         // 1. Single-pass pattern lookup and record non-green words
         for (WordIndex solution_i : possible) {
             Pattern pattern = get_pattern(guess_i, solution_i);
-            buckets[pattern.value]++;
+            buckets[pattern]++;
             if (pattern != ALL_GREENS_PATTERN) {
                 sol_buf[saved] = solution_i;
-                pat_buf[saved] = pattern.value;
+                pat_buf[saved] = pattern;
                 saved++;
             }
             if (is_terrible) {
@@ -193,7 +195,7 @@ public:
             }
 
             Possible& next_possible = next_possibles[b.pattern];
-            double child_ev = search(next_possible, guess_number + 1);
+            double child_ev = get_best_guess(next_possible, guess_number + 1);
             double child_sum = child_ev * b.count;
             min_total_ev += (child_sum - b.min_sum) / possible.count;
             if (min_total_ev >= best_ev) {
@@ -210,10 +212,10 @@ public:
                 auto& trans_table = trans_tables[guess_number + 1];
                 auto cached = trans_table.find(next_possible);
                 if (cached != trans_table.end()) {
-                    printf("best guess: %s (ev = %.3f)\n", guesses[cached->second.guess], child_ev);
+                    printf("best guess: %s (ev = " EV_FORMAT ")\n", word_list[cached->second.guess], child_ev);
                     fflush(stdout);
                 } else {
-                    printf("ev = %.3f\n", child_ev);
+                    printf("ev = " EV_FORMAT "\n", child_ev);
                     fflush(stdout);
                 }
             }
@@ -227,7 +229,7 @@ public:
         // zero initialized
         uint16_t buckets[PATTERN_COUNT] = {};
         for (WordIndex solution_i : possible) {
-            buckets[get_pattern(guess_i, solution_i).value]++;
+            buckets[get_pattern(guess_i, solution_i)]++;
         }
         uint64_t sum = 0;
         for (PatternUint i = 0; i < PATTERN_COUNT - 1; i++) {
@@ -237,7 +239,7 @@ public:
         return sum;
     }
 
-    double search(Possible& possible, int guess_number) {
+    double get_best_guess(Possible& possible, int guess_number) {
         branches++;
         if (guess_number >= MAX_GUESSES) {
             return PER_GUESS_EVS[MAX_GUESSES];
@@ -262,14 +264,14 @@ public:
             #define test_guess() \
                 if (should_log()) { \
                     indent2(); \
-                    printf("Running guess '%s'\n", guesses[i]); \
+                    printf("Running guess '%s'\n", word_list[i]); \
                     fflush(stdout); \
                 } \
-                double ev = search(possible, i, guess_number, out.ev); \
+                double ev = get_best_continuations(possible, i, guess_number, out.ev); \
                 if (ev < out.ev) { \
                     if (should_log()) { \
                         indent2(); \
-                        printf("New best guess found (ev = %.3f)!\n", ev); \
+                        printf("New best guess found (ev = " EV_FORMAT ")!\n", ev); \
                         fflush(stdout); \
                     } \
                     out.guess = i; \
@@ -279,7 +281,7 @@ public:
                 for (WordIndex i : possible) {
                     test_guess();
                 }
-                for (WordIndex i = 0; i < guesses.size(); i++) {
+                for (WordIndex i = 0; i < GUESS_COUNT; i++) {
                     if (i < SOLUTION_COUNT && possible[i]) {
                         continue;
                     }
@@ -287,7 +289,7 @@ public:
                 }
             } else {
                 std::vector<SortGuess>& data = sort_buffers[guess_number];
-                for (WordIndex i = 0; i < guesses.size(); i++) {
+                for (WordIndex i = 0; i < GUESS_COUNT; i++) {
                     data[i].word = i;
                     data[i].score = get_entropy_score(possible, i);
                 }
@@ -311,16 +313,16 @@ public:
         } else if (guess_number >= MAX_GUESSES) {
             printf("(lose, %zu remaining)\n", (size_t)possible.count);
         } else if (possible.count == 1) {
-            Word word = solutions[*possible.begin()];
+            Word word = word_list[*possible.begin()];
             if (indent == 0) {
-                printf("%s (ev = %.3f) -> win\n", word, PER_GUESS_EVS[guess_number]);
+                printf("%s (ev = " EV_FORMAT ") -> win\n", word, PER_GUESS_EVS[guess_number]);
             } else {
-                printf("%s (win, ev = %.3f)\n", word, PER_GUESS_EVS[guess_number]);
+                printf("%s (win, ev = " EV_FORMAT ")\n", word, PER_GUESS_EVS[guess_number]);
             }
         } else if (possible.count == 2) {
-            Word word1 = solutions[*possible.begin()];
-            Word word2 = solutions[*std::next(possible.begin())];
-            printf("%s or %s (50/50, ev = %.3f)\n", word1, word2, PER_GUESS_5050_EVS[guess_number]);
+            Word word1 = word_list[*possible.begin()];
+            Word word2 = word_list[*std::next(possible.begin())];
+            printf("%s or %s (50/50, ev = " EV_FORMAT ")\n", word1, word2, PER_GUESS_5050_EVS[guess_number]);
         } else {
             const auto& trans_table = trans_tables[guess_number];
             auto cached = trans_table.find(possible);
@@ -330,10 +332,10 @@ public:
             }
             const Entry& entry = cached->second;
             WordIndex guess_i = entry.guess;
-            printf("%s (ev = %.3f)\n", guesses[guess_i], entry.ev);
+            printf("%s (ev = " EV_FORMAT ")\n", word_list[guess_i], entry.ev);
             uint16_t buckets[PATTERN_COUNT] = {};
             for (WordIndex solution_i : possible) {
-                buckets[get_pattern(guess_i, solution_i).value]++;
+                buckets[get_pattern(guess_i, solution_i)]++;
             }
             for (PatternUint i = 0; i < PATTERN_COUNT; i++) {
                 if (buckets[i] == 0) {
@@ -357,26 +359,86 @@ public:
 };
 
 
-int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
+#define run_search(...) ([&]() -> double { \
+        printf("Searching\n"); \
+        double start_time = get_time(); \
+        double out = __VA_ARGS__; \
+        double end_time = get_time(); \
+        printf("\nSearch complete in " TIME_FORMAT " seconds, %llu branches\n", end_time - start_time, searcher.branches); \
+        return out; \
+    })()
+
+WordIndex get_word_index(Word word) {
+    auto value = word_list.index_of(word);
+    if (!value.has_value()) {
+        error("Invalid guess: %s\n", word);
+    }
+    return value.value();
+}
+
+int mode_tree(Searcher& searcher, Possible& possible, int argc, char** argv) {
+    if (argc != 1) {
+        error("Expected exactly 1 argument for tree mode, got %i\n", argc);
+    }
+    Word word = argv[0];
+    WordIndex guess_i = get_word_index(word);
+    int guess_number = 0;
+    double ev = run_search(searcher.get_best_continuations(possible, guess_i, guess_number, MAX_EV));
+    Searcher::Entry entry;
+    entry.guess = guess_i;
+    entry.ev = ev;
+    searcher.trans_tables[guess_number][possible] = entry;
+    return guess_number;
+}
+
+int mode_best(Searcher& searcher, Possible& possible, int argc, char** argv) {
+    for (int i = 0; i < argc; i++) {
+        // zero initialized
+        char word[WORD_LENGTH + 1] = {};
+        char pattern_text[WORD_LENGTH + 1] = {};
+        #define str_impl(x) #x
+        #define str(x) str_impl(x)
+        int items_read = sscanf(argv[i], "%" str(MACRO_WORD_LENGTH) "[^/]/%s", word, pattern_text);
+        if (items_read != 2) {
+            error("Invalid word/pattern pair for best mode: '%s' (should be like salet/gybbb, b = gray, y = yellow, g = green)\n", argv[i]);
+        }
+        // strlen is safe here
+        if (word[WORD_LENGTH] != '\0' || strlen(word) != WORD_LENGTH) {
+            error("Invalid word/pattern pair for best mode: '%s' (should be like salet/gybbb, b = gray, y = yellow, g = green)", argv[i]);
+        }
+        WordIndex guess_i = get_word_index(word);
+        Pattern pattern = Pattern::parse(pattern_text);
+        possible.constrain(guess_i, pattern);
+    }
+    printf("%zu possible solutions\n", (size_t)possible.count);
+    int guess_number = 1;
+    run_search(searcher.get_best_guess(possible, guess_number));
+    return guess_number;
+}
+
+std::unordered_map<std::string, int(*)(Searcher&, Possible&, int, char**)> modes = {
+    {"tree", &mode_tree},
+    {"best", &mode_best},
+};
+
+int main(int argc, char** argv) {
+    calibrate_time();
     load_word_lists();
     precompute_patterns();
     Searcher searcher = Searcher();
     Possible possible = Possible();
-    printf("Searching\n");
-    // full tree of word
-        WordIndex guess_i = guesses.index_of("salet");
-        int guess_number = 0;
-        double ev = searcher.search(possible, guess_i, guess_number);
-        Searcher::Entry entry;
-        entry.guess = guess_i;
-        entry.ev = ev;
-        searcher.trans_tables[guess_number][possible] = entry;
-    // best continuations
-        // possible.constrain_slow("salet", Pattern(0));
-        // printf("%zu possible solutions\n", (size_t)possible.count);
-        // int guess_number = 0;
-        // searcher.search(possible, guess_number);
-    printf("\nSearch complete, %llu branches\n", (unsigned long long int)searcher.branches);
+    fprintf(stderr, "Loaded word lists\n");
+    if (argc < 2) {
+        error("Expected 1 or more arguments, got %i", argc - 1);
+    }
+    char* cmd = argv[1];
+    auto value = modes.find(std::string(cmd));
+    if (value == modes.end()) {
+        error("Invalid command: '%s'", cmd);
+    }
+    argc -= 2;
+    argv += 2;
+    int guess_number = (*value->second)(searcher, possible, argc, argv);
     printf("\nTree:\n");
     searcher.print_tree(possible, guess_number);
 }

@@ -17,6 +17,7 @@ all: $(TARGETS)
 
 searcher: $(SEARCHER_SRCS)
 	$(CXX) $(CXXFLAGS) $(SEARCHER_SRC) -o $@
+	@printf "\n"
 
 clean:
 	rm -f $(TARGETS)

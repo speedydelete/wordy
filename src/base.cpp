@@ -4,16 +4,21 @@
 #include <stddef.h>
 #include <errno.h>
 #include <stdint.h>
+#include <ctype.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <time.h>
+// sometimes it's not defined, so we have to do this
+extern int nanosleep(const struct timespec *__requested_time, struct timespec *__remaining);
 #include <type_traits>
 #include <concepts>
 #include <iterator>
 #include <functional>
 #include <bit>
 #include <algorithm>
+#include <optional>
 #include <random>
 #include <array>
 #include <vector>
@@ -34,6 +39,58 @@ constexpr std::common_type_t<T, U> ceil_div(T _x, U _y) {
     W x = _x;
     W y = _y;
     return (x + y - 1) / y;
+}
+
+
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+    #ifdef _MSC_VER
+        #include <intrin.h>
+    #else
+        #include <x86intrin.h>
+    #endif
+    uint64_t read_counter() {
+        return __rdtsc();
+    }
+#elif defined(__aarch64__)
+    uint64_t read_counter() {
+        uint64_t val;
+        __asm__ volatile("mrs %0, cntvct_el0" : "=r" (val));
+        return val;
+    }
+#elif defined(__riscv) && __riscv_xlen == 64
+    uint64_t read_counter() {
+        uint64_t cycles;
+        __asm__ volatile("rdcycle %0" : "=r"(cycles));
+        return cycles;
+    }
+#elif defined(__powerpc__) || defined(__ppc__)
+    uint64_t read_counter() {
+        uint64_t tb;
+        __asm__ volatile("mfspr %0, 268" : "=r"(tb));
+        return tb;
+    }
+#else
+    static uint64_t read_counter() {
+        return __builtin_readcyclecounter();
+    }
+#endif
+
+static double cycles_per_second;
+
+void calibrate_time() {
+    struct timespec request;
+    struct timespec remainder;
+    // 0.01 seconds
+    request.tv_sec = 0;
+    request.tv_nsec = 10000000L;
+    uint64_t start = read_counter();
+    nanosleep(&request, &remainder);
+    uint64_t end = read_counter();
+    cycles_per_second = (end - start) * 100;
+}
+
+double get_time() {
+    return (double)(read_counter()) / cycles_per_second;
 }
 
 
@@ -62,11 +119,15 @@ public:
         return data.end();
     }
 
-    WordIndex index_of(Word word) {
+    std::optional<WordIndex> index_of(Word word) {
         WordArray array;
         strncpy(array.data(), word, WORD_LENGTH + 1);
         auto value = std::find(data.begin(), data.end(), array);
-        return std::distance(data.begin(), value);
+        if (value == data.end()) {
+            return std::nullopt;
+        } else {
+            return std::distance(data.begin(), value);
+        }
     }
 
     void append(WordArray word) {
@@ -75,8 +136,7 @@ public:
 
 };
 
-WordList guesses;
-WordList solutions;
+WordList word_list;
 
 std::vector<uint64_t> solution_zobrist_keys;
 uint64_t all_solutions_zobrist_key = 0;
@@ -124,17 +184,16 @@ WordList load_word_list_from_file(const char* path) {
 }
 
 void load_word_lists() {
-    guesses = load_word_list_from_file("data/guesses.txt");
-    solutions = load_word_list_from_file("data/solutions.txt");
+    word_list = load_word_list_from_file("data/words.txt");
+    if (word_list.size() != GUESS_COUNT) {
+        error("Word list is not of right size (expected %zu, got %zu)", (size_t)GUESS_COUNT, (size_t)word_list.size());
+    }
     std::mt19937_64 rng(13664);
     std::uniform_int_distribution<uint64_t> dist(0, UINT64_MAX);
-    for (WordIndex i = 0; i < solutions.size(); i++) {
+    for (WordIndex i = 0; i < SOLUTION_COUNT; i++) {
         uint64_t key = dist(rng);
         solution_zobrist_keys.push_back(key);
         all_solutions_zobrist_key ^= key;
-    }
-    if (solutions.size() != SOLUTION_COUNT) {
-        error("Expected %zu solutions, got %zu", (size_t)SOLUTION_COUNT, (size_t)solutions.size());
     }
 }
 
@@ -157,6 +216,38 @@ public:
         this->value = value;
     }
 
+public:
+
+    static Pattern parse(char* str) {
+        Pattern out;
+        // manual for loop for length checking reasons
+        int i = 0;
+        while (str[i] != '\0') {
+            if (i >= WORD_LENGTH) {
+                error("Invalid pattern: '%s' (too long)", str);
+            }
+            char c = tolower(str[i]);
+            if (c == 'b') {
+                out.set(i, GRAY);
+            } else if (c == 'y') {
+                out.set(i, YELLOW);
+            } else if (c == 'g') {
+                out.set(i, GREEN);
+            } else {
+                error("Invalid pattern: '%s' (invalid character: %c)", str, c);
+            }
+            i++;
+        }
+        if (i != WORD_LENGTH) {
+            error("Invalid pattern: '%s' (too short)", str);
+        }
+        return out;
+    }
+
+    operator PatternUint() const {
+        return value;
+    }
+
     int operator[](int i) const {
         return (value / POWERS_OF_3[i]) % 3;
     }
@@ -174,8 +265,8 @@ public:
     }
 
     void print() const {
-        // static constexpr const char* SYMBOLS[4] = {"B","Y","G","?"};
-        static constexpr const char* SYMBOLS[4] = {"⬛","🟨","🟩","?"};
+        // static constexpr const char* SYMBOLS[4] = {"B","Y","G"};
+        static constexpr const char* SYMBOLS[4] = {"⬛","🟨","🟩"};
         for (int i = 0; i < WORD_LENGTH; i++) {
             printf("%s", SYMBOLS[(*this)[i]]);
         }
@@ -225,9 +316,9 @@ Pattern get_pattern_slow(Word guess, Word answer) {
 std::vector<Pattern> precomputed_patterns;
 
 void precompute_patterns() {
-    for (WordIndex i = 0; i < guesses.size(); i++) {
-        for (WordIndex j = 0; j < solutions.size(); j++) {
-            precomputed_patterns.push_back(get_pattern_slow(guesses[i], solutions[j]));
+    for (WordIndex i = 0; i < GUESS_COUNT; i++) {
+        for (WordIndex j = 0; j < SOLUTION_COUNT; j++) {
+            precomputed_patterns.push_back(get_pattern_slow(word_list[i], word_list[j]));
         }
     }
 }
@@ -405,7 +496,7 @@ public:
 
     void constrain_slow(Word guess, Pattern target) {
         for (WordIndex i : *this) {
-            if (target != get_pattern_slow(guess, solutions[i])) {
+            if (target != get_pattern_slow(guess, word_list[i])) {
                 data[i / 64] &= ~((uint64_t)1 << (i % 64));
                 count--;
                 key ^= solution_zobrist_keys[i];
