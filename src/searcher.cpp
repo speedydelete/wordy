@@ -317,7 +317,6 @@ public:
                 data[i] = get_entropy_score(possible, i, guess_number);
             }
             #define formula(x) (x.min_total_ev)
-            // #define formula(x) (-3.6314*(x.min_total_ev) + (x.min_total_ev)*(x.min_total_ev))
             std::sort(data.begin(), data.end(), [](const SortGuess& x, const SortGuess& y) -> bool {
                 return formula(x) < formula(y);
             });
