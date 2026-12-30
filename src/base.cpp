@@ -9,9 +9,6 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdarg.h>
-#include <time.h>
-// sometimes it's not defined, so we have to do this
-extern int nanosleep(const struct timespec *__requested_time, struct timespec *__remaining);
 #include <type_traits>
 #include <concepts>
 #include <iterator>
@@ -39,58 +36,6 @@ constexpr std::common_type_t<T, U> ceil_div(T _x, U _y) {
     W x = _x;
     W y = _y;
     return (x + y - 1) / y;
-}
-
-
-#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
-    #ifdef _MSC_VER
-        #include <intrin.h>
-    #else
-        #include <x86intrin.h>
-    #endif
-    uint64_t read_counter() {
-        return __rdtsc();
-    }
-#elif defined(__aarch64__)
-    uint64_t read_counter() {
-        uint64_t val;
-        __asm__ volatile("mrs %0, cntvct_el0" : "=r" (val));
-        return val;
-    }
-#elif defined(__riscv) && __riscv_xlen == 64
-    uint64_t read_counter() {
-        uint64_t cycles;
-        __asm__ volatile("rdcycle %0" : "=r"(cycles));
-        return cycles;
-    }
-#elif defined(__powerpc__) || defined(__ppc__)
-    uint64_t read_counter() {
-        uint64_t tb;
-        __asm__ volatile("mfspr %0, 268" : "=r"(tb));
-        return tb;
-    }
-#else
-    static uint64_t read_counter() {
-        return __builtin_readcyclecounter();
-    }
-#endif
-
-static double cycles_per_second;
-
-void calibrate_time() {
-    struct timespec request;
-    struct timespec remainder;
-    // 0.01 seconds
-    request.tv_sec = 0;
-    request.tv_nsec = 10000000L;
-    uint64_t start = read_counter();
-    nanosleep(&request, &remainder);
-    uint64_t end = read_counter();
-    cycles_per_second = (end - start) * 100;
-}
-
-double get_time() {
-    return (double)(read_counter()) / cycles_per_second;
 }
 
 
@@ -218,7 +163,7 @@ public:
 
 public:
 
-    static Pattern parse(char* str) {
+    static Pattern parse(const char* str) {
         Pattern out;
         // manual for loop for length checking reasons
         int i = 0;
@@ -468,9 +413,13 @@ public:
     }
 
     void remove(WordIndex i) {
-        data[i / 64] &= ~((uint64_t)1 << (i % 64));
-        count--;
-        key ^= solution_zobrist_keys[i];
+        uint64_t mask = uint64_t{1} << (i % 64);
+        size_t word = i / 64;
+        if ((data[word] & mask) != 0) {
+            data[word] &= ~mask;
+            count++;
+            key ^= solution_zobrist_keys[i];
+        }
     }
 
     bool operator==(const Possible& other) const {

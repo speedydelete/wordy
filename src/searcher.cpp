@@ -1,10 +1,12 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <ctype.h>
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
 #include <iterator>
+#include <chrono>
 #include <algorithm>
 #include <array>
 #include <vector>
@@ -47,12 +49,18 @@ public:
         #define end_func()
     #endif
 
-    struct SortGuess {
-        WordIndex word;
-        double score;
+    struct BucketRef {
+        double min_sum;
+        uint16_t count;
+        Pattern pattern;
     };
 
     std::vector<std::array<Possible, PATTERN_COUNT>> bucket_buffers = std::vector<std::array<Possible, PATTERN_COUNT>>(MAX_GUESSES);
+
+    struct SortGuess {
+        WordIndex word;
+        uint64_t score;
+    };
 
     std::vector<SortGuess> sort_buffers[MAX_GUESSES + 1];
 
@@ -103,11 +111,6 @@ public:
         // lookahead for size-1 and size-2 buckets
         double min_total_ev = PER_GUESS_EVS[guess_number];
         double total_ev = 0.0;
-        struct BucketRef {
-            double min_sum;
-            uint16_t count;
-            Pattern pattern;
-        };
         BucketRef recorded_buckets[PATTERN_COUNT];
         size_t recorded_buckets_len = 0;
         for (PatternUint pattern_i = 0; pattern_i < PATTERN_COUNT - 1; pattern_i++) {
@@ -198,7 +201,7 @@ public:
         return PER_GUESS_EVS[guess_number] + (total_ev / possible.count);
     }
 
-    double get_entropy_score(Possible& possible, WordIndex guess_i) {
+    uint64_t get_entropy_score(Possible& possible, WordIndex guess_i) {
         // zero initialized
         uint16_t buckets[PATTERN_COUNT] = {};
         for (WordIndex solution_i : possible) {
@@ -332,6 +335,8 @@ public:
 };
 
 
+#define get_time() std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count()
+
 #define run_search(...) ([&]() -> double { \
         printf("Searching\n"); \
         double start_time = get_time(); \
@@ -365,13 +370,14 @@ int mode_tree(Searcher& searcher, Possible& possible, int argc, char** argv) {
 }
 
 int mode_best(Searcher& searcher, Possible& possible, int argc, char** argv) {
+    int guess_number = 0;
     for (int i = 0; i < argc; i++) {
         // zero initialized
         char word[WORD_LENGTH + 1] = {};
         char pattern_text[WORD_LENGTH + 1] = {};
         #define str_impl(x) #x
         #define str(x) str_impl(x)
-        int items_read = sscanf(argv[i], "%" str(MACRO_WORD_LENGTH) "[^/]/%s", word, pattern_text);
+        int items_read = sscanf(argv[i], "%" str(MACRO_WORD_LENGTH) "[^/]/%" str(MACRO_WORD_LENGTH) "s", word, pattern_text);
         if (items_read != 2) {
             error("Invalid word/pattern pair for best mode: '%s' (should be like salet/gybbb, b = gray, y = yellow, g = green)\n", argv[i]);
         }
@@ -379,12 +385,15 @@ int mode_best(Searcher& searcher, Possible& possible, int argc, char** argv) {
         if (word[WORD_LENGTH] != '\0' || strlen(word) != WORD_LENGTH) {
             error("Invalid word/pattern pair for best mode: '%s' (should be like salet/gybbb, b = gray, y = yellow, g = green)", argv[i]);
         }
+        for (int i = 0; i < WORD_LENGTH; i++) {
+            word[i] = tolower(word[i]);
+        }
         WordIndex guess_i = get_word_index(word);
         Pattern pattern = Pattern::parse(pattern_text);
         possible.constrain(guess_i, pattern);
+        guess_number++;
     }
     printf("%zu possible solutions\n", (size_t)possible.count);
-    int guess_number = 1;
     run_search(searcher.get_best_guess(possible, guess_number));
     return guess_number;
 }
@@ -395,7 +404,6 @@ std::unordered_map<std::string, int(*)(Searcher&, Possible&, int, char**)> modes
 };
 
 int main(int argc, char** argv) {
-    calibrate_time();
     load_word_lists();
     precompute_patterns();
     Searcher searcher = Searcher();
