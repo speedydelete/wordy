@@ -79,6 +79,7 @@ WordList guesses;
 WordList solutions;
 
 std::vector<uint64_t> solution_zobrist_keys;
+uint64_t all_solutions_zobrist_key = 0;
 
 WordList load_word_list_from_file(const char* path) {
     FILE* file = fopen(path, "r");
@@ -128,7 +129,9 @@ void load_word_lists() {
     std::mt19937_64 rng(13664);
     std::uniform_int_distribution<uint64_t> dist(0, UINT64_MAX);
     for (WordIndex i = 0; i < solutions.size(); i++) {
-        solution_zobrist_keys.push_back(dist(rng));
+        uint64_t key = dist(rng);
+        solution_zobrist_keys.push_back(key);
+        all_solutions_zobrist_key ^= key;
     }
     if (solutions.size() != SOLUTION_COUNT) {
         error("Expected %zu solutions, got %zu", (size_t)SOLUTION_COUNT, (size_t)solutions.size());
@@ -355,6 +358,22 @@ public:
 
     bool operator[](WordIndex i) const {
         return (data[i / 64] & ((uint64_t)1 << (i % 64)));
+    }
+
+    void clear_empty() {
+        count = 0;
+        data.fill(0);
+        key = all_solutions_zobrist_key;
+    }
+
+    void add(WordIndex i) {
+        uint64_t mask = uint64_t{1} << (i % 64);
+        size_t word = i / 64;
+        if ((data[word] & mask) == 0) {
+            data[word] |= mask;
+            count++;
+            key ^= solution_zobrist_keys[i];
+        }
     }
 
     void remove(WordIndex i) {

@@ -6,6 +6,7 @@
 #include <math.h>
 #include <iterator>
 #include <algorithm>
+#include <array>
 #include <vector>
 #include <unordered_map>
 
@@ -26,9 +27,9 @@ public:
 
     uint64_t branches = 0;
 
-    #define LOG true
-    #define LOG_SWAP false
-    #define LOG_DEPTH 1
+    #define LOG false
+    #define LOG_SWAP true
+    #define LOG_DEPTH 2
 
     #if LOG
         private:
@@ -59,6 +60,8 @@ public:
         double score;
     };
 
+    std::vector<std::array<Possible, PATTERN_COUNT>> bucket_buffers = std::vector<std::array<Possible, PATTERN_COUNT>>(MAX_GUESSES);
+
     std::vector<SortGuess> sort_buffers[MAX_GUESSES + 1];
 
     Searcher() {
@@ -73,15 +76,22 @@ public:
             end_func();
             return PER_GUESS_EVS[guess_number];
         }
-        // zero initialized
+
         uint16_t buckets[PATTERN_COUNT] = {};
-        // a "terrible guess" is one where you have only 1 nonzero bucket that isn't all greens
-        // we look for them here for speed and because they break later code
+        WordIndex sol_buf[SOLUTION_COUNT];
+        PatternUint pat_buf[SOLUTION_COUNT];
+        size_t saved = 0;
+
         bool is_terrible = true;
         Pattern prev = INVALID_PATTERN;
         for (WordIndex solution_i : possible) {
             Pattern pattern = get_pattern(guess_i, solution_i);
             buckets[pattern.value]++;
+            if (pattern != ALL_GREENS_PATTERN) {
+                sol_buf[saved] = solution_i;
+                pat_buf[saved] = pattern.value;
+                saved++;
+            }
             if (is_terrible) {
                 if (pattern == ALL_GREENS_PATTERN || (pattern != prev && prev != INVALID_PATTERN)) {
                     is_terrible = false;
@@ -94,7 +104,6 @@ public:
             end_func();
             return INFINITY;
         }
-        // early exit based on minimum cost of each bucket
         double min_total_ev = PER_GUESS_EVS[guess_number];
         for (int i = 0; i < PATTERN_COUNT; i++) {
             uint16_t count = buckets[i];
@@ -106,9 +115,16 @@ public:
                 }
             }
         }
-        // get expected value
+        auto& next_possibles = bucket_buffers[guess_number];
+        for (PatternUint p = 0; p < PATTERN_COUNT - 1; p++) {
+            if (buckets[p] > 0) {
+                next_possibles[p].clear_empty();
+            }
+        }
+        for (size_t k = 0; k < saved; k++) {
+            next_possibles[pat_buf[k]].add(sol_buf[k]);
+        }
         double total_ev = 0;
-        // we can use PATTERN_COUNT - 1 here because ALL_GREENS_PATTERN doesn't change the EV, it's a win
         for (PatternUint i = 0; i < PATTERN_COUNT - 1; i++) {
             uint16_t count = buckets[i];
             if (count == 0) {
@@ -125,10 +141,8 @@ public:
                 }
                 fflush(stdout);
             }
-            Possible next_possible = possible;
-            next_possible.constrain(guess_i, pattern);
+            Possible& next_possible = next_possibles[i];
             double child_ev = search(next_possible, guess_number + 1);
-            // more early exit
             min_total_ev += (child_ev - PER_GUESS_EVS[guess_number + 1]) * ((double)count / possible.count);
             if (min_total_ev >= best_ev) {
                 if (log1 && !(guess_number + 1 < LOG_DEPTH + !LOG_SWAP)) {
@@ -288,13 +302,13 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
     Searcher searcher = Searcher();
     Possible possible = Possible();
     // full tree of word
-        WordIndex guess_i = guesses.index_of("crane");
-        int guess_number = 0;
-        #define run searcher.search(possible, guess_i, guess_number);
+        // WordIndex guess_i = guesses.index_of("crane");
+        // int guess_number = 0;
+        // #define run searcher.search(possible, guess_i, guess_number);
     // best continuations
-        // possible.constrain_slow("salet", Pattern(0));
-        // int guess_number = 1;
-        // #define run searcher.search(possible, guess_number);
+        possible.constrain_slow("salet", Pattern(189));
+        int guess_number = 1;
+        #define run searcher.search(possible, guess_number);
     printf("%zu possible solutions\n", (size_t)possible.count);
     printf("Searching\n");
     run;
