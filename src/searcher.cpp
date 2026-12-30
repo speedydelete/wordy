@@ -373,7 +373,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
     Possible possible = Possible();
     printf("Searching\n");
     // full tree of word
-        WordIndex guess_i = guesses.index_of("optic");
+        WordIndex guess_i = guesses.index_of("crane");
         int guess_number = 0;
         double ev = searcher.search(possible, guess_i, guess_number);
         Searcher::Entry entry;
