@@ -17,6 +17,8 @@ constexpr WordIndex SOLUTION_COUNT = 2313;
 
 constexpr WordIndex ENTROPY_SEARCH_SORT_THRESHOLD = 32;
 
+constexpr double MAX_EV = 1.0e+9;
+
 // GEV
 constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
     1.0,
@@ -25,10 +27,10 @@ constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
     4.0,
     5.0,
     6.0,
-    INFINITY,
+    MAX_EV,
 };
 
-// // 2SEV
+// 2SEV
 // constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
 //     (1.0 * 2.0) - 15.0,
 //     -(2.0 * 2.0) - 15.0,

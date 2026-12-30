@@ -28,9 +28,7 @@ public:
     uint64_t branches = 0;
 
     #define LOG true
-    #define LOG_SWAP true
     #define LOG_DEPTH 1
-
     #if LOG
         private:
         int indent_level = 0;
@@ -39,16 +37,9 @@ public:
         #define indent2() indent1()
         #define start_func() indent_level++
         #define end_func() indent_level--
-        #if !LOG_SWAP
-            #define log1 (guess_number < LOG_DEPTH)
-            #define log2 (guess_number <= LOG_DEPTH)
-        #else
-            #define log1 (guess_number < LOG_DEPTH)
-            #define log2 (guess_number < LOG_DEPTH)
-        #endif
+        #define should_log() (indent_level < LOG_DEPTH)
     #else
-        #define log1 false
-        #define log2 false
+        #define should_log() false
         #define indent1()
         #define indent2()
         #define start_func()
@@ -76,7 +67,7 @@ public:
         PatternUint pattern;
     };
 
-    double search(Possible& possible, WordIndex guess_i, int guess_number, double best_ev = INFINITY) {
+    double search(Possible& possible, WordIndex guess_i, int guess_number, double best_ev = MAX_EV) {
         start_func();
         if (guess_number >= MAX_GUESSES) {
             end_func();
@@ -190,12 +181,12 @@ public:
         for (size_t k = 0; k < rec_count; k++) {
             const BucketRef& b = rec_buckets[k];
             Pattern pattern(b.pattern);
-            if (log1) {
+            if (should_log()) {
                 indent1();
                 printf("Running pattern ");
                 pattern.print();
                 printf(" -> ");
-                if (guess_number + 1 < LOG_DEPTH + !LOG_SWAP) {
+                if (indent_level + 1 < LOG_DEPTH) {
                     printf("\n");
                 }
                 fflush(stdout);
@@ -206,7 +197,7 @@ public:
             double child_sum = child_ev * b.count;
             min_total_ev += (child_sum - b.min_sum) / possible.count;
             if (min_total_ev >= best_ev) {
-                if (log1 && !(guess_number + 1 < LOG_DEPTH + !LOG_SWAP)) {
+                if (should_log() && !(indent_level + 1 < LOG_DEPTH)) {
                     printf("cannot be optimal, returning early\n");
                     fflush(stdout);
                 }
@@ -215,7 +206,7 @@ public:
             }
             total_ev += child_sum;
 
-            if (log1 && !(guess_number + 1 < LOG_DEPTH + !LOG_SWAP)) {
+            if (should_log() && !(indent_level + 1 < LOG_DEPTH)) {
                 auto& trans_table = trans_tables[guess_number + 1];
                 auto cached = trans_table.find(next_possible);
                 if (cached != trans_table.end()) {
@@ -269,14 +260,14 @@ public:
             out.guess = 0;
             out.ev = INFINITY;
             #define test_guess() \
-                if (log2) { \
+                if (should_log()) { \
                     indent2(); \
                     printf("Running guess '%s'\n", guesses[i]); \
                     fflush(stdout); \
                 } \
                 double ev = search(possible, i, guess_number, out.ev); \
                 if (ev < out.ev) { \
-                    if (log2) { \
+                    if (should_log()) { \
                         indent2(); \
                         printf("New best guess found (ev = %.3f)!\n", ev); \
                         fflush(stdout); \
@@ -373,7 +364,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
     Possible possible = Possible();
     printf("Searching\n");
     // full tree of word
-        WordIndex guess_i = guesses.index_of("crane");
+        WordIndex guess_i = guesses.index_of("salet");
         int guess_number = 0;
         double ev = searcher.search(possible, guess_i, guess_number);
         Searcher::Entry entry;
@@ -381,7 +372,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
         entry.ev = ev;
         searcher.trans_tables[guess_number][possible] = entry;
     // best continuations
-        // possible.constrain_slow("salet", Pattern(189));
+        // possible.constrain_slow("salet", Pattern(0));
         // printf("%zu possible solutions\n", (size_t)possible.count);
         // int guess_number = 0;
         // searcher.search(possible, guess_number);
