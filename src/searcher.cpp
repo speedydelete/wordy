@@ -77,39 +77,22 @@ public:
 
     double get_best_continuations(Possible& possible, WordIndex guess_i, int guess_number, double best_ev = MAX_EV) {
         branches++;
-        start_func();
         if (possible.count == 0) {
-            end_func();
             return 0.0;
-        }
-        if (guess_number >= MAX_GUESSES) {
-            end_func();
+        } else if (guess_number >= MAX_GUESSES) {
             return PER_GUESS_EVS[MAX_GUESSES];
-        }
-        // Guess 6 (last guess): only guess_i itself can win if it is in possible.
-        if (guess_number == MAX_GUESSES - 1) {
-            end_func();
+        } else if (guess_number == MAX_GUESSES - 1) {
             const bool in_possible = (guess_i < SOLUTION_COUNT && possible[guess_i]);
             const double non_green = possible.count - (in_possible ? 1 : 0);
-            return PER_GUESS_EVS[guess_number]
-                 + (PER_GUESS_EVS[MAX_GUESSES] * non_green) / possible.count;
-        }
-        // Guess 5 (penultimate guess): optimal play solves exactly 1 word per distinct
-        // non-green pattern on guess 6, so total losses equal the collision count.
-        if (guess_number == MAX_GUESSES - 2) {
-            static_assert(PER_GUESS_EVS[MAX_GUESSES] >= 0.0,
-                          "Early collision pruning requires non-negative loss EV");
+            return PER_GUESS_EVS[guess_number] + (PER_GUESS_EVS[MAX_GUESSES] * non_green) / possible.count;
+        } else if (guess_number == MAX_GUESSES - 2) {
             const bool in_possible = (guess_i < SOLUTION_COUNT && possible[guess_i]);
-            const double base_sum = possible.count * PER_GUESS_EVS[guess_number]
-                                  + (possible.count - (in_possible ? 1 : 0)) * PER_GUESS_EVS[guess_number + 1];
+            const double base_sum = possible.count * PER_GUESS_EVS[guess_number] + (possible.count - (in_possible ? 1 : 0)) * PER_GUESS_EVS[guess_number + 1];
             const double best_sum = best_ev * possible.count;
             if (base_sum >= best_sum) {
-                end_func();
                 return best_ev;
             }
-            constexpr size_t SEEN_WORDS = ceil_div(PATTERN_COUNT, 64);
-            constexpr double loss_ev = PER_GUESS_EVS[MAX_GUESSES];
-            uint64_t seen[SEEN_WORDS] = {};
+            uint64_t seen[ceil_div(PATTERN_COUNT, 64)] = {};
             int collisions = 0;
             for (WordIndex solution_i : possible) {
                 PatternUint p = get_pattern(guess_i, solution_i);
@@ -119,21 +102,20 @@ public:
                 const uint64_t bit = uint64_t{1} << (p & 63);
                 if (seen[p >> 6] & bit) {
                     collisions++;
-                    if (base_sum + collisions * loss_ev >= best_sum) {
-                        end_func();
+                    if (base_sum + collisions * PER_GUESS_EVS[MAX_GUESSES] >= best_sum) {
                         return best_ev;
                     }
                 } else {
                     seen[p >> 6] |= bit;
                 }
             }
-            end_func();
-            return (base_sum + collisions * loss_ev) / possible.count;
+            return (base_sum + collisions * PER_GUESS_EVS[MAX_GUESSES]) / possible.count;
         }
+        start_func();
+        // initial lookup, record non-green words in solution_patterns
         uint16_t buckets[PATTERN_COUNT] = {};
         WordAndPattern solution_patterns[SOLUTION_COUNT];
         size_t solution_patterns_len = 0;
-        // initial lookup, record non-green words in sol_buf and pat_buf
         bool is_terrible = true;
         Pattern prev = INVALID_PATTERN;
         for (WordIndex solution_i : possible) {
@@ -273,25 +255,16 @@ public:
         branches++;
         if (possible.count == 0) {
             return 0.0;
-        }
-        if (guess_number >= MAX_GUESSES) {
+        } else if (guess_number >= MAX_GUESSES) {
             return PER_GUESS_EVS[MAX_GUESSES];
+        } else if (possible.count == 1) {
+            return PER_GUESS_EVS[guess_number];
+        } else if (possible.count == 2) {
+            return PER_GUESS_5050_EVS[guess_number];
+        } else if (guess_number == MAX_GUESSES - 1) {
+            return PER_GUESS_EVS[guess_number] + (PER_GUESS_EVS[MAX_GUESSES] * (possible.count - 1)) / possible.count;
         }
         start_func();
-        if (possible.count == 1) {
-            end_func();
-            return PER_GUESS_EVS[guess_number];
-        }
-        if (possible.count == 2) {
-            end_func();
-            return PER_GUESS_5050_EVS[guess_number];
-        }
-        // Guess 6: every word in possible ties (1 win, count - 1 losses); skip trans_table.
-        if (guess_number == MAX_GUESSES - 1) {
-            end_func();
-            return PER_GUESS_EVS[guess_number]
-                 + (PER_GUESS_EVS[MAX_GUESSES] * (possible.count - 1)) / possible.count;
-        }
         auto& trans_table = trans_tables[guess_number];
         auto cached = trans_table.find(possible);
         if (cached != trans_table.end()) {
@@ -302,7 +275,7 @@ public:
             .guess = *possible.begin(),
             .ev = MAX_EV,
         };
-        auto test_guess = [&](WordIndex i) {
+        const auto test_guess = [&](WordIndex i) -> void {
             if (should_log()) {
                 indent2();
                 printf("Running guess '%s'\n", word_list[i]);
@@ -320,13 +293,8 @@ public:
             }
         };
         if (guess_number == MAX_GUESSES - 2) {
-            // Skip get_entropy_score + sort here: the seen[] collision loop is already
-            // cheaper and aborts early against out.ev.
-            static_assert(PER_GUESS_EVS[MAX_GUESSES - 1] >= 0.0 && PER_GUESS_EVS[MAX_GUESSES] >= 0.0,
-                          "Optimal early-exit requires non-negative guess-6 and loss EVs");
-            const int min_collisions = (possible.count > PATTERN_COUNT)
-                ? (possible.count - PATTERN_COUNT)
-                : 0;
+            // skip get_entropy_score + sort here: the seen[] collision loop is already cheaper and aborts early against out.ev.
+            const int min_collisions = (possible.count > PATTERN_COUNT) ? (possible.count - PATTERN_COUNT) : 0;
             const double optimal_ev = (
                 possible.count * PER_GUESS_EVS[guess_number]
                 + (possible.count - 1) * PER_GUESS_EVS[guess_number + 1]
@@ -396,16 +364,13 @@ public:
             Word word2 = word_list[*std::next(possible.begin())];
             printf("%s or %s (50/50, ev = " EV_FORMAT ")\n", word1, word2, PER_GUESS_5050_EVS[guess_number]);
         } else if (guess_number == MAX_GUESSES - 1) {
-            const auto& trans_table = trans_tables[guess_number];
+            auto& trans_table = trans_tables[guess_number];
             auto cached = trans_table.find(possible);
             WordIndex guess_i = (cached != trans_table.end()) ? cached->second.guess : *possible.begin();
-            const bool in_possible = (guess_i < SOLUTION_COUNT && possible[guess_i]);
-            const double non_green = possible.count - (in_possible ? 1 : 0);
-            const double ev = (cached != trans_table.end())
-                ? cached->second.ev
-                : PER_GUESS_EVS[guess_number] + (PER_GUESS_EVS[MAX_GUESSES] * non_green) / possible.count;
-            printf("%s (%d/%zu win, ev = " EV_FORMAT ")\n",
-                   word_list[guess_i], in_possible ? 1 : 0, (size_t)possible.count, ev);
+            bool in_possible = (guess_i < SOLUTION_COUNT && possible[guess_i]);
+            double non_green = possible.count - (in_possible ? 1 : 0);
+            double ev = (cached != trans_table.end()) ? (cached->second.ev) : (PER_GUESS_EVS[guess_number] + (PER_GUESS_EVS[MAX_GUESSES] * non_green) / possible.count);
+            printf("%s (%d/%zu win, ev = " EV_FORMAT ")\n", word_list[guess_i], in_possible ? 1 : 0, (size_t)possible.count, ev);
         } else {
             const auto& trans_table = trans_tables[guess_number];
             auto cached = trans_table.find(possible);
