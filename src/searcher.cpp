@@ -216,7 +216,7 @@ public:
             total_ev += child_sum;
 
             if (log1 && !(guess_number + 1 < LOG_DEPTH + !LOG_SWAP)) {
-                auto& trans_table = trans_tables[guess_number];
+                auto& trans_table = trans_tables[guess_number + 1];
                 auto cached = trans_table.find(next_possible);
                 if (cached != trans_table.end()) {
                     printf("best guess: %s (ev = %.3f)\n", guesses[cached->second.guess], child_ev);
