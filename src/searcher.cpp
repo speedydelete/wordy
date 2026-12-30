@@ -28,7 +28,7 @@ public:
     uint64_t branches = 0;
 
     #define LOG true
-    #define LOG_DEPTH 1
+    #define LOG_DEPTH 2
     #if LOG
         private:
         int indent_level = 0;
