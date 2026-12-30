@@ -371,17 +371,20 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
     precompute_patterns();
     Searcher searcher = Searcher();
     Possible possible = Possible();
+    printf("Searching\n");
     // full tree of word
-        WordIndex guess_i = guesses.index_of("crane");
+        WordIndex guess_i = guesses.index_of("chaos");
         int guess_number = 0;
-        #define run searcher.search(possible, guess_i, guess_number);
+        double ev = searcher.search(possible, guess_i, guess_number);
+        Searcher::Entry entry;
+        entry.guess = guess_i;
+        entry.ev = ev;
+        searcher.trans_tables[guess_number][possible] = entry;
     // best continuations
         // possible.constrain_slow("salet", Pattern(189));
-        // int guess_number = 1;
-        // #define run searcher.search(possible, guess_number);
-    printf("%zu possible solutions\n", (size_t)possible.count);
-    printf("Searching\n");
-    run;
+        // printf("%zu possible solutions\n", (size_t)possible.count);
+        // int guess_number = 0;
+        // searcher.search(possible, guess_number);
     printf("\nSearch complete, %llu branches\n", (unsigned long long int)searcher.branches);
     printf("\nTree:\n");
     searcher.print_tree(possible, guess_number);
