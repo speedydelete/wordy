@@ -139,14 +139,9 @@ public:
             end_func();
             return MAX_EV;
         }
-        // lookahead for size-1 and size-2 buckets (safe: guess_number <= MAX_GUESSES - 3)
+        // lookahead for size-1 and size-2 buckets
         double min_total_ev = PER_GUESS_EVS[guess_number];
         double total_ev = 0.0;
-        struct BucketRef {
-            double min_sum;
-            uint16_t count;
-            Pattern pattern;
-        };
         BucketRef recorded_buckets[PATTERN_COUNT];
         size_t recorded_buckets_len = 0;
         for (PatternUint pattern_i = 0; pattern_i < PATTERN_COUNT - 1; pattern_i++) {
@@ -237,7 +232,7 @@ public:
         return PER_GUESS_EVS[guess_number] + (total_ev / possible.count);
     }
 
-    double get_entropy_score(Possible& possible, WordIndex guess_i) {
+    uint64_t get_entropy_score(Possible& possible, WordIndex guess_i) {
         // zero initialized
         uint16_t buckets[PATTERN_COUNT] = {};
         for (WordIndex solution_i : possible) {
@@ -253,9 +248,7 @@ public:
 
     double get_best_guess(Possible& possible, int guess_number) {
         branches++;
-        if (possible.count == 0) {
-            return 0.0;
-        } else if (guess_number >= MAX_GUESSES) {
+        if (guess_number >= MAX_GUESSES) {
             return PER_GUESS_EVS[MAX_GUESSES];
         } else if (possible.count == 1) {
             return PER_GUESS_EVS[guess_number];
@@ -271,63 +264,34 @@ public:
             end_func();
             return cached->second.ev;
         }
-        Entry out{
-            .guess = *possible.begin(),
-            .ev = MAX_EV,
-        };
-        const auto test_guess = [&](WordIndex i) -> void {
-            if (should_log()) {
-                indent2();
-                printf("Running guess '%s'\n", word_list[i]);
-                fflush(stdout);
+        Entry out;
+        out.guess = 0;
+        out.ev = MAX_EV;
+        #define test_guess() \
+            if (should_log()) { \
+                indent2(); \
+                printf("Running guess '%s'\n", word_list[i]); \
+                fflush(stdout); \
+            } \
+            double ev = get_best_continuations(possible, i, guess_number, out.ev); \
+            if (ev < out.ev) { \
+                if (should_log()) { \
+                    indent2(); \
+                    printf("New best guess found (ev = " EV_FORMAT ")!\n", ev); \
+                    fflush(stdout); \
+                } \
+                out.guess = i; \
+                out.ev = ev; \
             }
-            double ev = get_best_continuations(possible, i, guess_number, out.ev);
-            if (ev < out.ev) {
-                if (should_log()) {
-                    indent2();
-                    printf("New best guess found (ev = " EV_FORMAT ")!\n", ev);
-                    fflush(stdout);
-                }
-                out.guess = i;
-                out.ev = ev;
-            }
-        };
-        if (guess_number == MAX_GUESSES - 2) {
-            // skip get_entropy_score + sort here: the seen[] collision loop is already cheaper and aborts early against out.ev.
-            const int min_collisions = (possible.count > PATTERN_COUNT) ? (possible.count - PATTERN_COUNT) : 0;
-            const double optimal_ev = (
-                possible.count * PER_GUESS_EVS[guess_number]
-                + (possible.count - 1) * PER_GUESS_EVS[guess_number + 1]
-                + min_collisions * PER_GUESS_EVS[MAX_GUESSES]
-            ) / possible.count;
-            bool found_optimal = false;
+        if (possible.count < ENTROPY_SEARCH_SORT_THRESHOLD) {
             for (WordIndex i : possible) {
-                test_guess(i);
-                if (out.ev <= optimal_ev) {
-                    found_optimal = true;
-                    break;
-                }
-            }
-            if (!found_optimal) {
-                for (WordIndex i = 0; i < GUESS_COUNT; i++) {
-                    if (i < SOLUTION_COUNT && possible[i]) {
-                        continue;
-                    }
-                    test_guess(i);
-                    if (out.ev <= optimal_ev) {
-                        break;
-                    }
-                }
-            }
-        } else if (possible.count < ENTROPY_SEARCH_SORT_THRESHOLD) {
-            for (WordIndex i : possible) {
-                test_guess(i);
+                test_guess();
             }
             for (WordIndex i = 0; i < GUESS_COUNT; i++) {
                 if (i < SOLUTION_COUNT && possible[i]) {
                     continue;
                 }
-                test_guess(i);
+                test_guess();
             }
         } else {
             std::vector<SortGuess>& data = sort_buffers[guess_number];
@@ -338,8 +302,9 @@ public:
             std::sort(data.begin(), data.end(), [](const SortGuess& x, const SortGuess& y) -> bool {
                 return x.score < y.score;
             });
-            for (const SortGuess& item : data) {
-                test_guess(item.word);
+            for (auto [i, _] : data) {
+                
+                test_guess();
             }
         }
         trans_table[possible] = out;
