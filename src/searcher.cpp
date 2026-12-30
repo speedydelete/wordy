@@ -32,10 +32,10 @@ public:
 
     #define LOG true
     #define LOG_DEPTH 2
+    private:
+    int indent_level = 0;
+    public:
     #if LOG
-        private:
-        int indent_level = 0;
-        public:
         #define indent1() for (int i = 0; i < indent_level; i++) { printf("    "); }
         #define indent2() indent1()
         #define start_func() indent_level++
@@ -64,7 +64,8 @@ public:
 
     struct SortGuess {
         WordIndex word;
-        uint64_t score;
+        uint64_t entropy;
+        double min_total_ev;
     };
 
     std::vector<SortGuess> sort_buffers[MAX_GUESSES + 1];
@@ -139,7 +140,7 @@ public:
             end_func();
             return MAX_EV;
         }
-        // lookahead for size-1 and size-2 buckets
+        // lookahead for size-1 and size-2 buckets; remove them from the list
         double min_total_ev = PER_GUESS_EVS[guess_number];
         double total_ev = 0.0;
         BucketRef recorded_buckets[PATTERN_COUNT];
@@ -176,8 +177,8 @@ public:
         }
         // fill in next possibles
         if (recorded_buckets_len > 1) {
-            std::sort(recorded_buckets, recorded_buckets + recorded_buckets_len, [](const BucketRef& x, const BucketRef& y) {
-                return x.count > y.count;
+            std::sort(recorded_buckets, recorded_buckets + recorded_buckets_len, [](const BucketRef& x, const BucketRef& y) -> bool {
+                return x.min_sum > y.min_sum;
             });
         }
         auto& next_possibles = bucket_buffers[guess_number];
@@ -232,18 +233,35 @@ public:
         return PER_GUESS_EVS[guess_number] + (total_ev / possible.count);
     }
 
-    uint64_t get_entropy_score(Possible& possible, WordIndex guess_i) {
+    SortGuess get_entropy_score(Possible& possible, WordIndex guess_i, int guess_number) {
         // zero initialized
         uint16_t buckets[PATTERN_COUNT] = {};
         for (WordIndex solution_i : possible) {
             buckets[get_pattern(guess_i, solution_i)]++;
         }
-        uint64_t sum = 0;
+        uint64_t entropy = 0;
+        double min_total_ev = 0;
         for (PatternUint i = 0; i < PATTERN_COUNT - 1; i++) {
-            uint64_t c = buckets[i];
-            sum += c * c;
+            uint64_t count = buckets[i];
+            entropy += count * count;
+            if (count == 0) {
+                continue;
+            } else if (count == 1) {
+                double ev_sum = PER_GUESS_EVS[guess_number + 1];
+                min_total_ev += ev_sum / possible.count;
+            } else if (count == 2) {
+                double ev_sum = PER_GUESS_EVS[guess_number + 1] * 2.0 + PER_GUESS_EVS[guess_number + 2];
+                min_total_ev += ev_sum / possible.count;
+            } else {
+                double min_sum = (PER_GUESS_EVS[guess_number + 1] * count) + (PER_GUESS_EVS[guess_number + 2] * (count - 1));
+                min_total_ev += min_sum / possible.count;
+            }
         }
-        return sum;
+        return {
+            .word = guess_i,
+            .entropy = entropy,
+            .min_total_ev = min_total_ev,
+        };
     }
 
     double get_best_guess(Possible& possible, int guess_number) {
@@ -296,15 +314,32 @@ public:
         } else {
             std::vector<SortGuess>& data = sort_buffers[guess_number];
             for (WordIndex i = 0; i < GUESS_COUNT; i++) {
-                data[i].word = i;
-                data[i].score = get_entropy_score(possible, i);
+                data[i] = get_entropy_score(possible, i, guess_number);
             }
+            #define formula(x) (x.min_total_ev)
+            // #define formula(x) (-3.6314*(x.min_total_ev) + (x.min_total_ev)*(x.min_total_ev))
             std::sort(data.begin(), data.end(), [](const SortGuess& x, const SortGuess& y) -> bool {
-                return x.score < y.score;
+                return formula(x) < formula(y);
             });
-            for (auto [i, _] : data) {
-                
-                test_guess();
+            for (auto [guess_i, entropy, min_total_ev] : data) {
+                if (min_total_ev > out.ev) {
+                    continue;
+                }
+                if (should_log()) {
+                    indent2();
+                    printf("Running guess '%s'\n", word_list[guess_i]);
+                    fflush(stdout);
+                }
+                double ev = get_best_continuations(possible, guess_i, guess_number, out.ev);
+                if (ev < out.ev) {
+                    if (should_log()) {
+                        indent2();
+                        printf("New best guess found (ev = " EV_FORMAT ")!\n", ev);
+                        fflush(stdout);
+                    }
+                    out.guess = guess_i;
+                    out.ev = ev;
+                }
             }
         }
         trans_table[possible] = out;
@@ -445,7 +480,6 @@ int main(int argc, char** argv) {
     precompute_patterns();
     Searcher searcher = Searcher();
     Possible possible = Possible();
-    fprintf(stderr, "Loaded word lists\n");
     if (argc < 2) {
         error("Expected 1 or more arguments, got %i", argc - 1);
     }

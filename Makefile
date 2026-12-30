@@ -3,6 +3,7 @@ CXX = clang++
 
 CXXFLAGS = -g -fdiagnostics-color=always -std=c++23 -Wall -Werror -Wpedantic -Wextra
 CXXFLAGS += -O3 -march=native -mtune=native -flto -fvisibility=hidden -fvisibility-inlines-hidden -fno-stack-protector -fomit-frame-pointer
+CXXFLAGS += -Wno-comment
 
 # CXXFLAGS += -fsanitize=address,undefined
 

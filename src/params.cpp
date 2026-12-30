@@ -26,7 +26,7 @@ constexpr WordIndex SOLUTION_COUNT = 2313;
 // search controls
 
 // theshold at which entropy search is used to prune
-constexpr WordIndex ENTROPY_SEARCH_SORT_THRESHOLD = 32;
+constexpr WordIndex ENTROPY_SEARCH_SORT_THRESHOLD = 7;
 
 // maximum EV, should be very large but not infinite
 constexpr double MAX_EV = 1.0e+9;
