@@ -32,37 +32,33 @@ constexpr WordIndex ENTROPY_SEARCH_SORT_THRESHOLD = 32;
 constexpr double MAX_EV = 1.0e+9;
 
 // GEV
+// #define EV_FORMAT "%.4g"
+// constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
+//     1.0,
+//     2.0,
+//     3.0,
+//     4.0,
+//     5.0,
+//     6.0,
+//     MAX_EV,
+// };
+
+// 2SEV
+#define EV_FORMAT "%.5g"
 constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
-    1.0,
-    2.0,
-    3.0,
-    4.0,
-    5.0,
-    6.0,
-    MAX_EV,
+    (1.0 * 2.0) - 15.0,
+    (2.0 * 2.0) - 15.0,
+    (3.0 * 2.0) - 15.0,
+    (4.0 * 2.0) - 5.0,
+    (5.0 * 2.0) + 5.0,
+    (6.0 * 2.0) + 15.0,
+    (6.0 * 2.0) + 60.0,
 };
 
 
-// output controls
+// computed
 
-// format specifier for EV
-#define EV_FORMAT "%.4g"
-
-// format specifier for time
-#define TIME_FORMAT "%.6f"
-
-// 2SEV
-// constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
-//     (1.0 * 2.0) - 15.0,
-//     -(2.0 * 2.0) - 15.0,
-//     -(3.0 * 2.0) - 15.0,
-//     (4.0 * 2.0) - 5.0,
-//     (5.0 * 2.0) + 5.0,
-//     (6.0 * 2.0) + 15.0,
-//     (6.0 * 2.0) + 60.0,
-// };
-
-constexpr double PER_GUESS_EVS[MAX_GUESSES + 1] = {
+constexpr double PER_GUESS_EVS[MAX_GUESSES + 4] = {
     TOTAL_GUESS_EVS[0],
     TOTAL_GUESS_EVS[1] - TOTAL_GUESS_EVS[0],
     TOTAL_GUESS_EVS[2] - TOTAL_GUESS_EVS[1],
@@ -70,15 +66,21 @@ constexpr double PER_GUESS_EVS[MAX_GUESSES + 1] = {
     TOTAL_GUESS_EVS[4] - TOTAL_GUESS_EVS[3],
     TOTAL_GUESS_EVS[5] - TOTAL_GUESS_EVS[4],
     TOTAL_GUESS_EVS[6] - TOTAL_GUESS_EVS[5],
+    TOTAL_GUESS_EVS[6],
+    TOTAL_GUESS_EVS[6],
+    TOTAL_GUESS_EVS[6],
 };
 
-constexpr double PER_GUESS_5050_EVS[MAX_GUESSES] = {
+constexpr double PER_GUESS_5050_EVS[MAX_GUESSES + 4] = {
     PER_GUESS_EVS[0] + (PER_GUESS_EVS[1] / 2),
     PER_GUESS_EVS[1] + (PER_GUESS_EVS[2] / 2),
     PER_GUESS_EVS[2] + (PER_GUESS_EVS[3] / 2),
     PER_GUESS_EVS[3] + (PER_GUESS_EVS[4] / 2),
     PER_GUESS_EVS[4] + (PER_GUESS_EVS[5] / 2),
     PER_GUESS_EVS[5] + (PER_GUESS_EVS[6] / 2),
+    PER_GUESS_EVS[6],
+    PER_GUESS_EVS[6],
+    PER_GUESS_EVS[6],
 };
 
 constexpr int POWERS_OF_3[WORD_LENGTH] = {

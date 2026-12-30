@@ -62,12 +62,6 @@ public:
         }
     }
 
-    struct BucketRef {
-        double min_sum;
-        uint16_t count;
-        Pattern pattern;
-    };
-
     double get_best_continuations(Possible& possible, WordIndex guess_i, int guess_number, double best_ev = MAX_EV) {
         branches++;
         start_func();
@@ -75,23 +69,24 @@ public:
             end_func();
             return PER_GUESS_EVS[MAX_GUESSES];
         }
-
         uint16_t buckets[PATTERN_COUNT] = {};
-        WordIndex sol_buf[SOLUTION_COUNT];
-        Pattern pat_buf[SOLUTION_COUNT];
-        size_t saved = 0;
-
+        struct WordAndPattern {
+            WordIndex word;
+            Pattern pattern;
+        };
+        WordAndPattern solution_patterns[SOLUTION_COUNT];
+        size_t solution_patterns_len = 0;
+        // initial lookup, record non-green words in sol_buf and pat_buf
         bool is_terrible = true;
         Pattern prev = INVALID_PATTERN;
-
-        // 1. Single-pass pattern lookup and record non-green words
         for (WordIndex solution_i : possible) {
             Pattern pattern = get_pattern(guess_i, solution_i);
             buckets[pattern]++;
             if (pattern != ALL_GREENS_PATTERN) {
-                sol_buf[saved] = solution_i;
-                pat_buf[saved] = pattern;
-                saved++;
+                solution_patterns[solution_patterns_len++] = {
+                    .word = solution_i,
+                    .pattern = pattern,
+                };
             }
             if (is_terrible) {
                 if (pattern == ALL_GREENS_PATTERN || (pattern != prev && prev != INVALID_PATTERN)) {
@@ -103,85 +98,66 @@ public:
         }
         if (is_terrible) {
             end_func();
-            return INFINITY;
+            return MAX_EV;
         }
-
-        // 2. Resolve size-1 and size-2 buckets analytically; queue size >= 3
+        // lookahead for size-1 and size-2 buckets
         double min_total_ev = PER_GUESS_EVS[guess_number];
         double total_ev = 0.0;
-        BucketRef rec_buckets[PATTERN_COUNT];
-        size_t rec_count = 0;
-
-        for (PatternUint p = 0; p < PATTERN_COUNT - 1; p++) {
-            uint16_t count = buckets[p];
+        struct BucketRef {
+            double min_sum;
+            uint16_t count;
+            Pattern pattern;
+        };
+        BucketRef recorded_buckets[PATTERN_COUNT];
+        size_t recorded_buckets_len = 0;
+        for (PatternUint pattern_i = 0; pattern_i < PATTERN_COUNT - 1; pattern_i++) {
+            uint16_t count = buckets[pattern_i];
             if (count == 0) {
                 continue;
-            }
-            if (guess_number + 1 >= MAX_GUESSES) {
-                end_func();
-                return INFINITY;
-            }
-            if (count == 1) {
+            } else if (count == 1) {
                 double ev_sum = PER_GUESS_EVS[guess_number + 1];
                 min_total_ev += ev_sum / possible.count;
                 total_ev += ev_sum;
             } else if (count == 2) {
-                if (guess_number + 2 >= MAX_GUESSES) {
-                    end_func();
-                    return INFINITY;
-                }
                 double ev_sum = PER_GUESS_EVS[guess_number + 1] * 2.0 + PER_GUESS_EVS[guess_number + 2];
                 min_total_ev += ev_sum / possible.count;
                 total_ev += ev_sum;
             } else {
-                if (guess_number + 2 >= MAX_GUESSES) {
-                    end_func();
-                    return INFINITY;
-                }
-                // With 2 guesses left after this turn, one guess can isolate at most PATTERN_COUNT words.
-                if (guess_number + 3 >= MAX_GUESSES && count > PATTERN_COUNT) {
-                    end_func();
-                    return INFINITY;
-                }
-                double min_sum = PER_GUESS_EVS[guess_number + 1] * count
-                            + PER_GUESS_EVS[guess_number + 2] * (count - 1);
+                double min_sum = (PER_GUESS_EVS[guess_number + 1] * count) + (PER_GUESS_EVS[guess_number + 2] * (count - 1));
                 min_total_ev += min_sum / possible.count;
-                rec_buckets[rec_count++] = {min_sum, count, p};
+                recorded_buckets[recorded_buckets_len++] = {
+                    .min_sum = min_sum,
+                    .count = count,
+                    .pattern = pattern_i,
+                };
             }
             if (min_total_ev >= best_ev) {
                 end_func();
                 return min_total_ev;
             }
         }
-
-        // If every non-green bucket had size 1 or 2, we are already done!
-        if (rec_count == 0) {
+        if (recorded_buckets_len == 0) {
             end_func();
             return PER_GUESS_EVS[guess_number] + (total_ev / possible.count);
         }
-
-        // 3. Sort size >= 3 buckets largest-first
-        if (rec_count > 1) {
-            std::sort(rec_buckets, rec_buckets + rec_count, [](const BucketRef& a, const BucketRef& b) {
-                return a.count > b.count;
+        // fill in next possibles
+        if (recorded_buckets_len > 1) {
+            std::sort(recorded_buckets, recorded_buckets + recorded_buckets_len, [](const BucketRef& x, const BucketRef& y) {
+                return x.count > y.count;
             });
         }
-
-        // 4. Populate only the buckets we will actually recurse into
         auto& next_possibles = bucket_buffers[guess_number];
-        for (size_t k = 0; k < rec_count; k++) {
-            next_possibles[rec_buckets[k].pattern].clear_empty();
+        for (size_t i = 0; i < recorded_buckets_len; i++) {
+            next_possibles[recorded_buckets[i].pattern].clear_empty();
         }
-        for (size_t k = 0; k < saved; k++) {
-            PatternUint p = pat_buf[k];
-            if (buckets[p] >= 3) {
-                next_possibles[p].add(sol_buf[k]);
+        for (size_t i = 0; i < solution_patterns_len; i++) {
+            Pattern pattern = solution_patterns[i].pattern;
+            if (buckets[pattern] >= 3) {
+                next_possibles[pattern].add(solution_patterns[i].word);
             }
         }
-
-        // 5. Recurse largest-first and tighten min_total_ev against each bucket's min_sum
-        for (size_t k = 0; k < rec_count; k++) {
-            const BucketRef& b = rec_buckets[k];
+        for (size_t i = 0; i < recorded_buckets_len; i++) {
+            const BucketRef& b = recorded_buckets[i];
             Pattern pattern(b.pattern);
             if (should_log()) {
                 indent1();
@@ -193,7 +169,6 @@ public:
                 }
                 fflush(stdout);
             }
-
             Possible& next_possible = next_possibles[b.pattern];
             double child_ev = get_best_guess(next_possible, guess_number + 1);
             double child_sum = child_ev * b.count;
@@ -207,7 +182,6 @@ public:
                 return min_total_ev;
             }
             total_ev += child_sum;
-
             if (should_log() && !(indent_level + 1 < LOG_DEPTH)) {
                 auto& trans_table = trans_tables[guess_number + 1];
                 auto cached = trans_table.find(next_possible);
@@ -220,7 +194,6 @@ public:
                 }
             }
         }
-
         end_func();
         return PER_GUESS_EVS[guess_number] + (total_ev / possible.count);
     }
@@ -260,7 +233,7 @@ public:
             }
             Entry out;
             out.guess = 0;
-            out.ev = INFINITY;
+            out.ev = MAX_EV;
             #define test_guess() \
                 if (should_log()) { \
                     indent2(); \
@@ -337,7 +310,7 @@ public:
             for (WordIndex solution_i : possible) {
                 buckets[get_pattern(guess_i, solution_i)]++;
             }
-            for (PatternUint i = 0; i < PATTERN_COUNT; i++) {
+            for (PatternUint i = 0; i < PATTERN_COUNT; ++i) {
                 if (buckets[i] == 0) {
                     continue;
                 }
@@ -364,7 +337,7 @@ public:
         double start_time = get_time(); \
         double out = __VA_ARGS__; \
         double end_time = get_time(); \
-        printf("\nSearch complete in " TIME_FORMAT " seconds, %llu branches\n", end_time - start_time, searcher.branches); \
+        printf("\n\nSearch complete in %.6f seconds, %llu branches\n", end_time - start_time, searcher.branches); \
         return out; \
     })()
 
