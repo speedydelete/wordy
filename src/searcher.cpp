@@ -31,13 +31,12 @@ public:
     unsigned long long int branches = 0;
 
     #define LOG true
-    #define LOG_DEPTH 2
+    #define LOG_DEPTH 3
     private:
     int indent_level = 0;
     public:
     #if LOG
-        #define indent1() for (int i = 0; i < indent_level; i++) { printf("    "); }
-        #define indent2() indent1()
+        #define indent() for (int i = 0; i < indent_level; i++) { printf("    "); }
         #define start_func() indent_level++
         #define end_func() indent_level--
         #define should_log() (indent_level < LOG_DEPTH)
@@ -177,7 +176,7 @@ public:
         }
         // fill in next possibles
         if (recorded_buckets_len > 1) {
-            std::ranges::sort(recorded_buckets, [](const BucketRef& x, const BucketRef& y) -> bool {
+            std::sort(recorded_buckets, recorded_buckets + recorded_buckets_len, [](const BucketRef& x, const BucketRef& y) -> bool {
                 return x.min_sum > y.min_sum;
             });
         }
@@ -195,7 +194,7 @@ public:
             const BucketRef& b = recorded_buckets[i];
             Pattern pattern(b.pattern);
             if (should_log()) {
-                indent1();
+                indent();
                 printf("Running pattern ");
                 pattern.print();
                 printf(" -> ");
@@ -287,26 +286,26 @@ public:
         out.ev = MAX_EV;
         #define test_guess() \
             if (should_log()) { \
-                indent2(); \
-                printf("Running guess '%s'\n", word_list[i]); \
+                indent(); \
+                printf("Running guess '%s'\n", word_list[guess_i]); \
                 fflush(stdout); \
             } \
-            double ev = get_best_continuations(possible, i, guess_number, out.ev); \
+            double ev = get_best_continuations(possible, guess_i, guess_number, out.ev); \
             if (ev < out.ev) { \
                 if (should_log()) { \
-                    indent2(); \
+                    indent(); \
                     printf("New best guess found (ev = " EV_FORMAT ")!\n", ev); \
                     fflush(stdout); \
                 } \
-                out.guess = i; \
+                out.guess = guess_i; \
                 out.ev = ev; \
             }
         if (possible.len < ENTROPY_SEARCH_SORT_THRESHOLD) {
-            for (WordIndex i : possible) {
+            for (WordIndex guess_i : possible) {
                 test_guess();
             }
-            for (WordIndex i = 0; i < GUESS_COUNT; i++) {
-                if (i < SOLUTION_COUNT && possible.has(i)) {
+            for (WordIndex guess_i = 0; guess_i < GUESS_COUNT; guess_i++) {
+                if (guess_i < SOLUTION_COUNT && possible.has(guess_i)) {
                     continue;
                 }
                 test_guess();
@@ -317,28 +316,14 @@ public:
                 data[i] = get_entropy_score(possible, i, guess_number);
             }
             #define formula(x) (x.min_total_ev)
-            std::sort(data.begin(), data.end(), [](const SortGuess& x, const SortGuess& y) -> bool {
+            std::ranges::sort(data, [](const SortGuess& x, const SortGuess& y) -> bool {
                 return formula(x) < formula(y);
             });
             for (auto [guess_i, entropy, min_total_ev] : data) {
                 if (min_total_ev > out.ev) {
                     continue;
                 }
-                if (should_log()) {
-                    indent2();
-                    printf("Running guess '%s'\n", word_list[guess_i]);
-                    fflush(stdout);
-                }
-                double ev = get_best_continuations(possible, guess_i, guess_number, out.ev);
-                if (ev < out.ev) {
-                    if (should_log()) {
-                        indent2();
-                        printf("New best guess found (ev = " EV_FORMAT ")!\n", ev);
-                        fflush(stdout);
-                    }
-                    out.guess = guess_i;
-                    out.ev = ev;
-                }
+                test_guess();
             }
         }
         trans_table[possible] = out;
