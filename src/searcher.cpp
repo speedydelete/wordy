@@ -78,22 +78,22 @@ public:
 
     double get_best_continuations(Possible& possible, WordIndex guess_i, int guess_number, double best_ev = MAX_EV) {
         branches++;
-        if (possible.count == 0) {
+        if (possible.len == 0) {
             return 0.0;
         } else if (guess_number >= MAX_GUESSES) {
             return PER_GUESS_EVS[MAX_GUESSES];
         } else if (guess_number == MAX_GUESSES - 1) {
-            const bool in_possible = (guess_i < SOLUTION_COUNT && possible[guess_i]);
-            const double non_green = possible.count - (in_possible ? 1 : 0);
-            return PER_GUESS_EVS[guess_number] + (PER_GUESS_EVS[MAX_GUESSES] * non_green) / possible.count;
+            const bool in_possible = (guess_i < SOLUTION_COUNT && possible.has(guess_i));
+            const double non_green = possible.len - (in_possible ? 1 : 0);
+            return PER_GUESS_EVS[guess_number] + (PER_GUESS_EVS[MAX_GUESSES] * non_green) / possible.len;
         } else if (guess_number == MAX_GUESSES - 2) {
-            const bool in_possible = (guess_i < SOLUTION_COUNT && possible[guess_i]);
-            const double base_sum = possible.count * PER_GUESS_EVS[guess_number] + (possible.count - (in_possible ? 1 : 0)) * PER_GUESS_EVS[guess_number + 1];
-            const double best_sum = best_ev * possible.count;
+            const bool in_possible = (guess_i < SOLUTION_COUNT && possible.has(guess_i));
+            const double base_sum = possible.len * PER_GUESS_EVS[guess_number] + (possible.len - (in_possible ? 1 : 0)) * PER_GUESS_EVS[guess_number + 1];
+            const double best_sum = best_ev * possible.len;
             if (base_sum >= best_sum) {
                 return best_ev;
             }
-            uint64_t seen[ceil_div(PATTERN_COUNT, 64)] = {};
+            uint64_t seen[ceil_div<PatternUint>(PATTERN_COUNT, 64)] = {};
             int collisions = 0;
             for (WordIndex solution_i : possible) {
                 PatternUint p = get_pattern(guess_i, solution_i);
@@ -110,7 +110,7 @@ public:
                     seen[p >> 6] |= bit;
                 }
             }
-            return (base_sum + collisions * PER_GUESS_EVS[MAX_GUESSES]) / possible.count;
+            return (base_sum + collisions * PER_GUESS_EVS[MAX_GUESSES]) / possible.len;
         }
         start_func();
         // initial lookup, record non-green words in solution_patterns
@@ -151,15 +151,15 @@ public:
                 continue;
             } else if (count == 1) {
                 double ev_sum = PER_GUESS_EVS[guess_number + 1];
-                min_total_ev += ev_sum / possible.count;
+                min_total_ev += ev_sum / possible.len;
                 total_ev += ev_sum;
             } else if (count == 2) {
                 double ev_sum = PER_GUESS_EVS[guess_number + 1] * 2.0 + PER_GUESS_EVS[guess_number + 2];
-                min_total_ev += ev_sum / possible.count;
+                min_total_ev += ev_sum / possible.len;
                 total_ev += ev_sum;
             } else {
                 double min_sum = (PER_GUESS_EVS[guess_number + 1] * count) + (PER_GUESS_EVS[guess_number + 2] * (count - 1));
-                min_total_ev += min_sum / possible.count;
+                min_total_ev += min_sum / possible.len;
                 recorded_buckets[recorded_buckets_len++] = {
                     .min_sum = min_sum,
                     .count = count,
@@ -173,17 +173,17 @@ public:
         }
         if (recorded_buckets_len == 0) {
             end_func();
-            return PER_GUESS_EVS[guess_number] + (total_ev / possible.count);
+            return PER_GUESS_EVS[guess_number] + (total_ev / possible.len);
         }
         // fill in next possibles
         if (recorded_buckets_len > 1) {
-            std::sort(recorded_buckets, recorded_buckets + recorded_buckets_len, [](const BucketRef& x, const BucketRef& y) -> bool {
+            std::ranges::sort(recorded_buckets, [](const BucketRef& x, const BucketRef& y) -> bool {
                 return x.min_sum > y.min_sum;
             });
         }
         auto& next_possibles = bucket_buffers[guess_number];
         for (size_t i = 0; i < recorded_buckets_len; i++) {
-            next_possibles[recorded_buckets[i].pattern].clear_empty();
+            next_possibles[recorded_buckets[i].pattern].clear();
         }
         for (size_t i = 0; i < solution_patterns_len; i++) {
             Pattern pattern = solution_patterns[i].pattern;
@@ -207,7 +207,7 @@ public:
             Possible& next_possible = next_possibles[b.pattern];
             double child_ev = get_best_guess(next_possible, guess_number + 1);
             double child_sum = child_ev * b.count;
-            min_total_ev += (child_sum - b.min_sum) / possible.count;
+            min_total_ev += (child_sum - b.min_sum) / possible.len;
             if (min_total_ev >= best_ev) {
                 if (should_log() && !(indent_level + 1 < LOG_DEPTH)) {
                     printf("cannot be optimal, returning early\n");
@@ -230,7 +230,7 @@ public:
             }
         }
         end_func();
-        return PER_GUESS_EVS[guess_number] + (total_ev / possible.count);
+        return PER_GUESS_EVS[guess_number] + (total_ev / possible.len);
     }
 
     SortGuess get_entropy_score(Possible& possible, WordIndex guess_i, int guess_number) {
@@ -248,13 +248,13 @@ public:
                 continue;
             } else if (count == 1) {
                 double ev_sum = PER_GUESS_EVS[guess_number + 1];
-                min_total_ev += ev_sum / possible.count;
+                min_total_ev += ev_sum / possible.len;
             } else if (count == 2) {
                 double ev_sum = PER_GUESS_EVS[guess_number + 1] * 2.0 + PER_GUESS_EVS[guess_number + 2];
-                min_total_ev += ev_sum / possible.count;
+                min_total_ev += ev_sum / possible.len;
             } else {
                 double min_sum = (PER_GUESS_EVS[guess_number + 1] * count) + (PER_GUESS_EVS[guess_number + 2] * (count - 1));
-                min_total_ev += min_sum / possible.count;
+                min_total_ev += min_sum / possible.len;
             }
         }
         return {
@@ -268,12 +268,12 @@ public:
         branches++;
         if (guess_number >= MAX_GUESSES) {
             return PER_GUESS_EVS[MAX_GUESSES];
-        } else if (possible.count == 1) {
+        } else if (possible.len == 1) {
             return PER_GUESS_EVS[guess_number];
-        } else if (possible.count == 2) {
+        } else if (possible.len == 2) {
             return PER_GUESS_5050_EVS[guess_number];
         } else if (guess_number == MAX_GUESSES - 1) {
-            return PER_GUESS_EVS[guess_number] + (PER_GUESS_EVS[MAX_GUESSES] * (possible.count - 1)) / possible.count;
+            return PER_GUESS_EVS[guess_number] + (PER_GUESS_EVS[MAX_GUESSES] * (possible.len - 1)) / possible.len;
         }
         start_func();
         auto& trans_table = trans_tables[guess_number];
@@ -301,12 +301,12 @@ public:
                 out.guess = i; \
                 out.ev = ev; \
             }
-        if (possible.count < ENTROPY_SEARCH_SORT_THRESHOLD) {
+        if (possible.len < ENTROPY_SEARCH_SORT_THRESHOLD) {
             for (WordIndex i : possible) {
                 test_guess();
             }
             for (WordIndex i = 0; i < GUESS_COUNT; i++) {
-                if (i < SOLUTION_COUNT && possible[i]) {
+                if (i < SOLUTION_COUNT && possible.has(i)) {
                     continue;
                 }
                 test_guess();
@@ -347,18 +347,18 @@ public:
     }
 
     void print_tree(const Possible& possible, int guess_number, int indent = 0) const {
-        if (possible.count == 0) {
+        if (possible.len == 0) {
             printf("(no possible solutions)\n");
         } else if (guess_number >= MAX_GUESSES) {
-            printf("(lose, %zu remaining)\n", (size_t)possible.count);
-        } else if (possible.count == 1) {
+            printf("(lose, %zu remaining)\n", (size_t)possible.len);
+        } else if (possible.len == 1) {
             Word word = word_list[*possible.begin()];
             if (indent == 0) {
                 printf("%s (ev = " EV_FORMAT ") -> win\n", word, PER_GUESS_EVS[guess_number]);
             } else {
                 printf("%s (win, ev = " EV_FORMAT ")\n", word, PER_GUESS_EVS[guess_number]);
             }
-        } else if (possible.count == 2) {
+        } else if (possible.len == 2) {
             Word word1 = word_list[*possible.begin()];
             Word word2 = word_list[*std::next(possible.begin())];
             printf("%s or %s (50/50, ev = " EV_FORMAT ")\n", word1, word2, PER_GUESS_5050_EVS[guess_number]);
@@ -366,15 +366,15 @@ public:
             auto& trans_table = trans_tables[guess_number];
             auto cached = trans_table.find(possible);
             WordIndex guess_i = (cached != trans_table.end()) ? cached->second.guess : *possible.begin();
-            bool in_possible = (guess_i < SOLUTION_COUNT && possible[guess_i]);
-            double non_green = possible.count - (in_possible ? 1 : 0);
-            double ev = (cached != trans_table.end()) ? (cached->second.ev) : (PER_GUESS_EVS[guess_number] + (PER_GUESS_EVS[MAX_GUESSES] * non_green) / possible.count);
-            printf("%s (%d/%zu win, ev = " EV_FORMAT ")\n", word_list[guess_i], in_possible ? 1 : 0, (size_t)possible.count, ev);
+            bool in_possible = (guess_i < SOLUTION_COUNT && possible.has(guess_i));
+            double non_green = possible.len - (in_possible ? 1 : 0);
+            double ev = (cached != trans_table.end()) ? (cached->second.ev) : (PER_GUESS_EVS[guess_number] + (PER_GUESS_EVS[MAX_GUESSES] * non_green) / possible.len);
+            printf("%s (%d/%zu win, ev = " EV_FORMAT ")\n", word_list[guess_i], in_possible ? 1 : 0, (size_t)possible.len, ev);
         } else {
             const auto& trans_table = trans_tables[guess_number];
             auto cached = trans_table.find(possible);
             if (cached == trans_table.end()) {
-                printf("(not in trans table, %zu remaining)\n", (size_t)possible.count);
+                printf("(not in trans table, %zu remaining)\n", (size_t)possible.len);
                 return;
             }
             const Entry& entry = cached->second;
@@ -406,7 +406,9 @@ public:
 };
 
 
-#define get_time() std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count()
+double get_time() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 #define run_search(...) ([&]() -> double { \
         printf("Searching\n"); \
@@ -464,7 +466,7 @@ int mode_best(Searcher& searcher, Possible& possible, int argc, char** argv) {
         possible.constrain(guess_i, pattern);
         guess_number++;
     }
-    printf("%zu possible solutions\n", (size_t)possible.count);
+    printf("%zu possible solutions\n", (size_t)possible.len);
     run_search(searcher.get_best_guess(possible, guess_number));
     return guess_number;
 }
@@ -479,6 +481,7 @@ int main(int argc, char** argv) {
     precompute_patterns();
     Searcher searcher = Searcher();
     Possible possible = Possible();
+    possible.fill();
     if (argc < 2) {
         error("Expected 1 or more arguments, got %i", argc - 1);
     }
