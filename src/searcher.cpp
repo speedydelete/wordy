@@ -42,8 +42,7 @@ public:
         #define should_log() (indent_level < LOG_DEPTH)
     #else
         #define should_log() false
-        #define indent1()
-        #define indent2()
+        #define indent()
         #define start_func()
         #define end_func()
     #endif
@@ -165,7 +164,7 @@ public:
                     .pattern = pattern_i,
                 };
             }
-            if (min_total_ev >= best_ev) {
+            if (min_total_ev >= best_ev + 1e-9) {
                 end_func();
                 return min_total_ev;
             }
@@ -207,7 +206,7 @@ public:
             double child_ev = get_best_guess(next_possible, guess_number + 1);
             double child_sum = child_ev * b.count;
             min_total_ev += (child_sum - b.min_sum) / possible.len;
-            if (min_total_ev >= best_ev) {
+            if (min_total_ev >= best_ev + 1e-9) {
                 if (should_log() && !(indent_level + 1 < LOG_DEPTH)) {
                     printf("cannot be optimal, returning early\n");
                     fflush(stdout);
@@ -239,7 +238,7 @@ public:
             buckets[get_pattern(guess_i, solution_i)]++;
         }
         uint64_t entropy = 0;
-        double min_total_ev = 0;
+        double min_total_ev = PER_GUESS_EVS[guess_number];
         for (PatternUint i = 0; i < PATTERN_COUNT - 1; i++) {
             uint64_t count = buckets[i];
             entropy += count * count;
@@ -265,7 +264,9 @@ public:
 
     double get_best_guess(Possible& possible, int guess_number) {
         branches++;
-        if (guess_number >= MAX_GUESSES) {
+        if (possible.len == 0) {
+            return 0.0;
+        } else if (guess_number >= MAX_GUESSES) {
             return PER_GUESS_EVS[MAX_GUESSES];
         } else if (possible.len == 1) {
             return PER_GUESS_EVS[guess_number];
@@ -320,7 +321,7 @@ public:
                 return formula(x) < formula(y);
             });
             for (auto [guess_i, entropy, min_total_ev] : data) {
-                if (min_total_ev > out.ev) {
+                if (min_total_ev > out.ev + 1e-9) {
                     continue;
                 }
                 test_guess();
