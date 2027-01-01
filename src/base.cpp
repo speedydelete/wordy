@@ -258,10 +258,18 @@ Pattern get_pattern_slow(Word guess, Word answer) {
 
 std::vector<Pattern> precomputed_patterns;
 
+char iwbtwb_string_patterns[PATTERN_COUNT][6];
+
 void precompute_patterns() {
     for (WordIndex i = 0; i < GUESS_COUNT; i++) {
         for (WordIndex j = 0; j < SOLUTION_COUNT; j++) {
             precomputed_patterns.push_back(get_pattern_slow(word_list[i], word_list[j]));
+        }
+    }
+    for (PatternUint i = 0; i < PATTERN_COUNT; i++) {
+        Pattern pattern = Pattern(i);
+        for (int j = 0; j < WORD_LENGTH; j++) {
+            iwbtwb_string_patterns[i][j] = '0' + pattern[j];
         }
     }
 }

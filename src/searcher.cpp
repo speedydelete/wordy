@@ -332,7 +332,7 @@ public:
         return out.ev;
     }
 
-    void print_tree(const Possible& possible, int guess_number, int indent = 0) const {
+    void print_tree_human(const Possible& possible, int guess_number, int indent = 0) const {
         if (possible.len == 0) {
             printf("(no possible solutions)\n");
         } else if (guess_number >= MAX_GUESSES) {
@@ -380,13 +380,63 @@ public:
                 printf(" -> ");
                 if (pattern == ALL_GREENS_PATTERN) {
                     printf("win\n");
-                    continue;
+                } else {
+                    Possible next_possible = possible;
+                    next_possible.constrain(guess_i, pattern);
+                    print_tree_human(next_possible, guess_number + 1, indent + 1);
                 }
-                Possible next_possible = possible;
-                next_possible.constrain(guess_i, pattern);
-                print_tree(next_possible, guess_number + 1, indent + 1);
             }
         }
+    }
+
+    void _print_tree_iwbtwb(const Possible& possible, int guess_number) const {
+        if (possible.len == 0) {
+            printf("undefined");
+        } else if (guess_number >= MAX_GUESSES) {
+            printf("undefined");
+        } else if (possible.len == 1) {
+            printf("\"%s\"", word_list[*possible.begin()]);
+        } else if (possible.len == 2) {
+            Word word1 = word_list[*possible.begin()];
+            Word word2 = word_list[*std::next(possible.begin())];
+            printf("{\"guess\":\"%s\",\"ev\":%.17g,\"map\":{\"22222\":\"%s\",\"%s\":\"%s\"}}", word1, PER_GUESS_5050_EVS[guess_number], word1, iwbtwb_string_patterns[get_pattern_slow(word1, word2)], word2);
+        } else {
+            const auto& trans_table = trans_tables[guess_number];
+            auto cached = trans_table.find(possible);
+            if (cached == trans_table.end()) {
+                printf("undefined");
+                return;
+            }
+            const Entry& entry = cached->second;
+            WordIndex guess_i = entry.guess;
+            printf("{\"guess\":\"%s\",\"ev\":%.17g,\"map\":{", word_list[guess_i], entry.ev);
+            uint16_t buckets[PATTERN_COUNT] = {};
+            for (WordIndex solution_i : possible) {
+                buckets[get_pattern(guess_i, solution_i)]++;
+            }
+            for (PatternUint i = 0; i < PATTERN_COUNT; ++i) {
+                if (buckets[i] == 0) {
+                    continue;
+                }
+                Pattern pattern = Pattern(i);
+                printf("\"%s\":", iwbtwb_string_patterns[pattern]);
+                if (pattern == ALL_GREENS_PATTERN) {
+                    printf("\"%s\"", word_list[guess_i]);
+                } else {
+                    Possible next_possible = possible;
+                    next_possible.constrain(guess_i, pattern);
+                    _print_tree_iwbtwb(next_possible, guess_number + 1);
+                }
+                printf(",");
+            }
+            printf("}}");
+        }
+    }
+
+    void print_tree_iwbtwb(const Possible& possible, int guess_number) {
+        printf("export default ");
+        _print_tree_iwbtwb(possible, guess_number);
+        printf("\n");
     }
 
 };
@@ -480,5 +530,6 @@ int main(int argc, char** argv) {
     argv += 2;
     int guess_number = (*value->second)(searcher, possible, argc, argv);
     printf("\nTree:\n");
-    searcher.print_tree(possible, guess_number);
+    // searcher.print_tree_human(possible, guess_number);
+    searcher.print_tree_iwbtwb(possible, guess_number);
 }

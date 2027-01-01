@@ -32,28 +32,30 @@ constexpr WordIndex ENTROPY_SEARCH_SORT_THRESHOLD = 7;
 constexpr double MAX_EV = 1.0e+9;
 
 // GEV
-// #define EV_FORMAT "%.4g"
-// constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
-//     1.0,
-//     2.0,
-//     3.0,
-//     4.0,
-//     5.0,
-//     6.0,
-//     MAX_EV,
-// };
+#define EV_FORMAT "%.4g"
+constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    MAX_EV,
+};
 
 // ?EV
-#define EV_FORMAT "%.5g"
-constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
-    (1.2*1 + 0) - 15.0,
-    (1.2*2 + 1.0) - 15.0,
-    (1.2*3 + 2.0) - 15.0,
-    (1.2*4 + 3.0) - 5.0,
-    (1.2*5 + 4.0) + 5.0,
-    (1.2*6 + 5.0) + 15.0,
-    (1.2*6 + 5.0) + 60.0,
-};
+// #define EV_FORMAT "%.5g"
+// constexpr double ENTRY_TIME = 2.0;
+// constexpr double RECALL_TIME = 2.0;
+// constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
+//     (ENTRY_TIME * 1 + RECALL_TIME * 0) - 15.0,
+//     (ENTRY_TIME * 2 + RECALL_TIME * 1) - 15.0,
+//     (ENTRY_TIME * 3 + RECALL_TIME * 2) - 15.0,
+//     (ENTRY_TIME * 4 + RECALL_TIME * 3) - 5.0,
+//     (ENTRY_TIME * 5 + RECALL_TIME * 4) + 5.0,
+//     (ENTRY_TIME * 6 + RECALL_TIME * 5) + 15.0,
+//     (ENTRY_TIME * 6 + RECALL_TIME * 5) + 60.0,
+// };
 
 
 // computed
