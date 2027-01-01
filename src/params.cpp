@@ -32,28 +32,28 @@ constexpr WordIndex ENTROPY_SEARCH_SORT_THRESHOLD = 7;
 constexpr double MAX_EV = 1.0e+9;
 
 // GEV
-#define EV_FORMAT "%.4g"
-constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
-    1.0,
-    2.0,
-    3.0,
-    4.0,
-    5.0,
-    6.0,
-    MAX_EV,
-};
-
-// 2SEV
-// #define EV_FORMAT "%.5g"
+// #define EV_FORMAT "%.4g"
 // constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
-//     (1.0 * 2.0) - 15.0,
-//     (2.0 * 2.0) - 15.0,
-//     (3.0 * 2.0) - 15.0,
-//     (4.0 * 2.0) - 5.0,
-//     (5.0 * 2.0) + 5.0,
-//     (6.0 * 2.0) + 15.0,
-//     (6.0 * 2.0) + 60.0,
+//     1.0,
+//     2.0,
+//     3.0,
+//     4.0,
+//     5.0,
+//     6.0,
+//     MAX_EV,
 // };
+
+// ?EV
+#define EV_FORMAT "%.5g"
+constexpr double TOTAL_GUESS_EVS[MAX_GUESSES + 1] = {
+    (1.2*1 + 0) - 15.0,
+    (1.2*2 + 1.0) - 15.0,
+    (1.2*3 + 2.0) - 15.0,
+    (1.2*4 + 3.0) - 5.0,
+    (1.2*5 + 4.0) + 5.0,
+    (1.2*6 + 5.0) + 15.0,
+    (1.2*6 + 5.0) + 60.0,
+};
 
 
 // computed
